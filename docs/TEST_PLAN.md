@@ -2,7 +2,7 @@
 
 ## 명령 계약
 
-현재 패키지에는 검증 러너와 그 자체 테스트만 있다. Bootstrap 완료 후:
+M0부터 다음 명령으로 검증한다. 실제 수행 결과와 미검증 범위는 [STATUS](STATUS.md)에 기록한다.
 
 - `pnpm verify:preflight`: 정확한 도구 버전·lock·4개 패키지·필수 scripts·테스트 파일 존재를 검사한다.
 - `pnpm test:harness`: 검증 러너의 실패/실행 경로를 시험한다.
@@ -10,7 +10,9 @@
 
 `--if-present`, `passWithNoTests`, 단순 echo 대체를 허용하지 않는다. recursive command는 script 없는 일부 패키지를 생략할 수 있어 필수 대상을 명시적으로 실행한다. lockfile 없거나 불일치하면 CI가 `--frozen-lockfile`로 실패해야 한다.
 
-검증 러너는 일반 보안 스캐너가 아니다. 비어 있지 않은 테스트 파일이 있어도 테스트가 충분하다는 보장은 없다. Jest/Vitest 설정이 테스트 0개를 성공으로 바꾸지 않는지 review한다. 측정이 없는 성능·기기 주장은 금지한다.
+`pnpm verify`는 패키지마다 새 임시 경로에 Jest 또는 Vitest JSON을 요청한다. 종료 코드 0, 이번 실행의 시작 시각, 1개 이상의 테스트, 집계와 개별 결과의 전체 통과를 모두 확인한다. skip·pending·todo, 누락·파싱 실패·이전 결과는 검증을 중단한다. 하네스는 별도 `node --test` 명령으로 실행한다. 테스트 내용의 적절성은 리뷰에서 확인하며 측정이 없는 성능·기기 주장은 금지한다.
+
+사전 검사와 전체 검사 보고서는 각각 `.artifacts/validation/preflight.json`과 `.artifacts/validation/full.json`에 기록한다. 새 검사 시작 시 이전 전체 결과를 무효화한다. CI는 이번 전체 검사 단계가 성공한 경우에만 해당 보고서를 출력한다.
 
 ## 영역별 도구
 

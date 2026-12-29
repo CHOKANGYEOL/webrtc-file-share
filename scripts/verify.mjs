@@ -2,7 +2,8 @@
 // Dependency-free verification gate. It is not an agent or an auto-repair loop.
 // Review test meaning separately: file/command checks cannot prove test quality.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -14,7 +15,7 @@ const EXCLUDED_DIRECTORIES = new Set(['node_modules', '.git', '.expo', 'dist', '
 const BYPASS = /--(?:if-present|passWithNoTests|pass-with-no-tests|allow-no-tests|no-frozen-lockfile)\b|\|\|\s*(?:true\b|exit\s+0\b)|;\s*exit\s+0\b/;
 const PLACEHOLDER = /^\s*(?:echo\b|printf\b|true\s*$|exit\s+0\b|node\s+-(?:e|p)\b)/;
 const INTROSPECTION = /(?:^|\s)(?:--(?:help|version|listTests|list-tests|showConfig|show-config|print-config|list|dry-run)|-[hvV])(?:$|[\s=])/;
-const TEST_RUNNER = /(?:^|\s)(?:vitest\s+run\b|jest(?:\s|$)|node\s+[^\n]*--test(?:\s|$))/;
+const TEST_RUNNER = /(?:^|\s)(vitest\s+run\b|jest(?=\s|$))/;
 
 function readText(filename, errors) {
   try {
@@ -96,14 +97,18 @@ export function inspectWorkspace(root, nodeVersion = process.versions.node) {
       errors.push(`${target.directory}: resolves outside workspace.`); continue;
     }
     if (manifest.name !== target.name) errors.push(`${target.directory}: expected package name ${target.name}.`);
+    let testRunner;
     for (const script of target.scripts) {
       const command = manifest.scripts?.[script];
       if (typeof command !== 'string' || !command.trim()) { errors.push(`${target.name}: missing script ${script}.`); continue; }
       if (BYPASS.test(command) || PLACEHOLDER.test(command)) errors.push(`${target.name} ${script}: placeholder or skip-success command is not allowed.`);
       if (INTROSPECTION.test(command)) errors.push(`${target.name} ${script}: help/version/list/config/dry-run options do not perform required validation.`);
       if (script === 'lint' && /--fix\b/.test(command)) errors.push(`${target.name}: lint must check without --fix.`);
-      if (script === 'test' && (!TEST_RUNNER.test(command) || /--watch(?:All)?(?:\b|=)/.test(command))) {
-        errors.push(`${target.name}: test must directly run Vitest run, Jest, or node --test without watch mode.`);
+      if (script === 'test') {
+        testRunner = TEST_RUNNER.exec(command)?.[1];
+        if (!testRunner || /--watch(?:All)?(?:\b|=)/.test(command)) {
+          errors.push(`${target.name}: test must directly run Vitest run or Jest without watch mode.`);
+        }
       }
     }
     try {
@@ -112,7 +117,7 @@ export function inspectWorkspace(root, nodeVersion = process.versions.node) {
     if (lockfile !== null && !new RegExp(`^  ['"]?${escapeRegex(target.directory)}['"]?:\\s*$`, 'm').test(lockfile)) {
       errors.push(`pnpm-lock.yaml: importer ${target.directory} is missing; regenerate through pnpm install.`);
     }
-    targets.push(target);
+    targets.push({ ...target, testRunner });
   }
   // Four packages are the explicit initial architecture. Add future packages
   // through a reviewed target change; do not silently remove required checks.
@@ -127,13 +132,13 @@ export function defaultExecutor(args, { cwd, timeoutMs }) {
   // distributions use their executable directly. Never join args into a shell.
   const npmExecPath = process.env.npm_execpath;
   const pnpmEntry = npmExecPath && /(?:^|[\\/])pnpm(?:\.(?:cjs|mjs|js|exe))?$/i.test(npmExecPath) ? npmExecPath : null;
-  if (process.platform === 'win32' && !pnpmEntry) {
+  if (!pnpmEntry) {
     return { status: null, signal: null, stdout: '', stderr: '', error: new Error(
-      'On Windows, run `pnpm verify` or `pnpm verify:preflight` so npm_execpath identifies pnpm. Direct node invocation cannot safely launch a pnpm.cmd shim without a shell.',
+      'Run `pnpm verify:preflight` or `pnpm verify` from the workspace root. Direct node invocation requires a pnpm npm_execpath',
     ) };
   }
-  const isJsEntry = pnpmEntry && /\.[cm]?js$/i.test(pnpmEntry);
-  const command = isJsEntry ? process.execPath : (pnpmEntry ?? 'pnpm');
+  const isJsEntry = /\.[cm]?js$/i.test(pnpmEntry);
+  const command = isJsEntry ? process.execPath : pnpmEntry;
   const commandArgs = isJsEntry ? [pnpmEntry, ...args] : args;
   return spawnSync(command, commandArgs, {
     cwd, encoding: 'utf8', shell: false, timeout: timeoutMs,
@@ -141,8 +146,34 @@ export function defaultExecutor(args, { cwd, timeoutMs }) {
   });
 }
 
+// Both pinned runners expose Jest-style totals and per-file assertion results.
+// A zero exit code alone also covers runs in which every test was skipped.
+function checkedTestCount(filename, started) {
+  const data = JSON.parse(readFileSync(filename, 'utf8'));
+  if (!Number.isFinite(data?.startTime) || data.startTime < started || data.startTime > Date.now()) {
+    throw new Error('missing or stale test startTime');
+  }
+  const { numTotalTests: total, numPassedTests: passed, testResults } = data;
+  if (data.success !== true || data.wasInterrupted || !Number.isSafeInteger(total) || total < 1 ||
+      passed !== total || data.numFailedTests !== 0 || data.numPendingTests !== 0 || data.numTodoTests !== 0 ||
+      data.numPendingTestSuites !== 0 || data.numFailedTestSuites !== 0) {
+    throw new Error(`expected all tests to pass without skips or todos (passed=${passed}, total=${total}, pending=${data.numPendingTests}, todo=${data.numTodoTests})`);
+  }
+  if (!Array.isArray(testResults) || !testResults.every(suite =>
+    suite?.status === 'passed' && Array.isArray(suite.assertionResults) &&
+    suite.assertionResults.length > 0 && suite.assertionResults.every(item => item?.status === 'passed')
+  ) || testResults.reduce((sum, suite) => sum + suite.assertionResults.length, 0) !== total) {
+    throw new Error('incomplete or inconsistent test results');
+  }
+  return passed;
+}
+
 export function runVerification({ root = DEFAULT_ROOT, preflight = false, execute = defaultExecutor, output = process.stdout } = {}) {
   root = path.resolve(root);
+  const reportDirectory = path.join(root, '.artifacts', 'validation');
+  mkdirSync(reportDirectory, { recursive: true });
+  // Invalidate any earlier full result even if this run stops before package checks.
+  rmSync(path.join(reportDirectory, 'full.json'), { force: true });
   const startedAt = new Date().toISOString();
   const inspection = inspectWorkspace(root);
   const report = {
@@ -150,17 +181,32 @@ export function runVerification({ root = DEFAULT_ROOT, preflight = false, execut
     status: 'failed', errors: [...inspection.errors], commands: [],
     notice: 'Command results only; no claim of device, WebRTC, or test-meaning verification.',
   };
-  function run(target, step, args) {
+  function run(target, step, args, testRunner) {
     const started = Date.now();
+    const testDir = testRunner && mkdtempSync(path.join(tmpdir(), 'webrtc-test-'));
+    const resultFile = testDir && path.join(testDir, 'results.json');
+    if (resultFile) {
+      const flags = testRunner === 'jest' ? ['--json'] : ['--reporter=default', '--reporter=json'];
+      args.push(...flags, `--outputFile=${resultFile}`);
+    }
     output.write(`\n[verify] ${target} ${step}: pnpm ${args.join(' ')}\n`);
     let result;
-    try { result = execute(args, { cwd: root, timeoutMs: inspection.timeoutMs }); }
-    catch (error) { result = { status: null, error }; }
+    let passedTests = null;
+    try {
+      result = execute(args, { cwd: root, timeoutMs: inspection.timeoutMs });
+      if (resultFile && result.status === 0 && !result.signal && !result.error) {
+        passedTests = checkedTestCount(resultFile, started);
+      }
+    } catch (error) {
+      result = { status: null, ...result, error };
+    } finally {
+      if (testDir) rmSync(testDir, { recursive: true, force: true });
+    }
     if (result.stdout) output.write(String(result.stdout));
     if (result.stderr) output.write(String(result.stderr));
     const failed = result.status !== 0 || Boolean(result.error) || Boolean(result.signal);
     report.commands.push({ target, step, command: ['pnpm', ...args], exitCode: result.status ?? null,
-      signal: result.signal ?? null, error: result.error?.message ?? null, durationMs: Date.now() - started });
+      signal: result.signal ?? null, error: result.error?.message ?? null, passedTests, durationMs: Date.now() - started });
     if (failed) report.errors.push(`${target} ${step} failed${result.error ? `: ${result.error.message}` : ''}.`);
     return failed ? null : String(result.stdout ?? '').trim();
   }
@@ -173,24 +219,24 @@ export function runVerification({ root = DEFAULT_ROOT, preflight = false, execut
   if (!preflight && report.errors.length === 0) {
     outer: for (const target of inspection.targets) {
       for (const script of target.scripts) {
-        if (run(target.name, script, ['--dir', target.directory, 'run', script]) === null) break outer;
+        const testRunner = script === 'test' ? target.testRunner : undefined;
+        if (run(target.name, script, ['--dir', target.directory, 'run', script], testRunner) === null) break outer;
       }
     }
   }
   report.status = report.errors.length === 0 ? 'passed' : 'failed';
   report.finishedAt = new Date().toISOString();
-  const reportDirectory = path.join(root, '.artifacts', 'validation');
-  mkdirSync(reportDirectory, { recursive: true });
-  writeFileSync(path.join(reportDirectory, 'latest.json'), `${JSON.stringify(report, null, 2)}\n`);
+  const reportFile = `${report.mode}.json`;
+  writeFileSync(path.join(reportDirectory, reportFile), `${JSON.stringify(report, null, 2)}\n`);
   for (const error of report.errors) output.write(`[verify] ERROR: ${error}\n`);
-  output.write(`[verify] ${report.mode}: ${report.status.toUpperCase()} (${report.commands.length} commands); .artifacts/validation/latest.json\n`);
+  output.write(`[verify] ${report.mode}: ${report.status.toUpperCase()} (${report.commands.length} commands); .artifacts/validation/${reportFile}\n`);
   return report;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const args = process.argv.slice(2);
   if (args.some(arg => arg !== '--preflight') || args.length > 1) {
-    process.stderr.write('Usage: node scripts/verify.mjs [--preflight]\n'); process.exitCode = 2;
+    process.stderr.write('Usage: pnpm verify:preflight | pnpm verify\n'); process.exitCode = 2;
   } else {
     try { process.exitCode = runVerification({ preflight: args.includes('--preflight') }).status === 'passed' ? 0 : 1; }
     catch (error) { process.stderr.write(`[verify] Unable to complete verification: ${error.message}\n`); process.exitCode = 1; }

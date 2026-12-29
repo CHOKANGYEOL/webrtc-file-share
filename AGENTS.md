@@ -1,7 +1,7 @@
 # Repository instructions
 
 ## Goal and current state
-Build a portfolio-ready WebRTC file-sharing app with one Expo client (iOS, Android, Web), a NestJS signaling API, and bounded-memory transfer adapters. Read `docs/STATUS.md` at task start. This starter has no application implementation yet.
+Build a portfolio-ready WebRTC file-sharing app with one Expo client (iOS, Android, Web), a NestJS signaling API, and bounded-memory transfer adapters. Read `docs/STATUS.md` at task start for the current implementation, verification evidence and limits.
 
 ## Work autonomously within the requested scope
 - Continue authorized edits, relevant local tests and repairs without asking for approval at each step.
@@ -28,7 +28,7 @@ Build a portfolio-ready WebRTC file-sharing app with one Expo client (iOS, Andro
 
 ## Verification and repair
 - Use targeted tests during iteration. Before closing a code milestone, run `pnpm verify` when bootstrap is complete.
-- `node scripts/verify.mjs --preflight` must fail when required packages, scripts, tests or version/lock files are absent. Do not weaken this to get a green status.
+- Use `pnpm verify:preflight` from the workspace root. Missing required packages, scripts, tests or version/lock files must fail before any package command, including when the runner is invoked directly. Do not weaken this to get a green status.
 - No empty tests, `passWithNoTests`, skipped gates, or removal of valid assertions just to pass. Change an expectation only when the intended contract changed and explain why.
 - The runner executes checks; it does not call a model or automatically repair code. You inspect errors and repair within the task.
 - Use at most 3 corrective attempts on the same unresolved failure before stopping that loop with evidence and a concrete next step. This is an operating instruction, not a programmatically enforced agent loop.

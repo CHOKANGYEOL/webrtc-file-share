@@ -1,3 +1,9 @@
 packages:
   - 'apps/*'
   - 'packages/*'
+
+allowBuilds:
+  '@parcel/watcher@2.6.0': true
+
+# Keep preflight read-only with respect to the lockfile and dependencies.
+verifyDepsBeforeRun: false

@@ -1,0 +1,9 @@
+{
+  "expo": {
+    "name": "WebRTC File Share",
+    "slug": "webrtc-file-share",
+    "scheme": "webrtcfileshare",
+    "plugins": ["expo-router"],
+    "web": { "bundler": "metro" }
+  }
+}
