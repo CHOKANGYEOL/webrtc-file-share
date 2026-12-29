@@ -15,6 +15,8 @@ pnpm dev:api
 
 다른 터미널에서 저장소 루트로 이동해 `pnpm dev:web`을 실행합니다. [로컬 웹](http://localhost:8081)에서 **연결 확인**을 누르면 [GET /health](http://localhost:3000/health) 응답을 확인합니다. 기본 설정은 같은 컴퓨터에서 실행하는 경우를 가정합니다.
 
+API 설정을 바꾸려면 [예제](.env.example)의 서버 항목만 `apps/api/.env`에 넣습니다. `pnpm dev:api`와 빌드 후 실행하는 `pnpm --dir apps/api run start` 모두 셸 환경변수, 해당 파일, 기본값 순으로 적용합니다. `CLIENT_ORIGINS`는 쉼표로 구분합니다. API 포트를 바꾸면 `apps/client/.env`의 `EXPO_PUBLIC_API_URL`도 맞춥니다.
+
 ## 제품 방향
 
 - QR/링크로 접속하고 상대방 승인을 거쳐 파일을 보냅니다.

@@ -15,9 +15,12 @@ export function isFileMetadata(value: unknown): value is FileMetadata {
   if (typeof displayName !== 'string' || displayName.length > 255 || !isByteCount(size)) {
     return false;
   }
-  const name = displayName.trim();
-  return name !== '' && name !== '.' && name !== '..' &&
-    !/[\\/\p{Cc}\p{Bidi_Control}]/u.test(displayName);
+  if (/[\\/\p{Cc}\p{Cs}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(displayName)) return false;
+
+  // Only inspect the base characters. Keep the original label, including emoji
+  // joiners, variation selectors and combining marks, intact for display.
+  const base = displayName.replace(/[\p{Default_Ignorable_Code_Point}\p{M}\p{Cf}\u2800]/gu, '').trim();
+  return base !== '.' && base !== '..' && /[\p{L}\p{N}\p{P}\p{S}]/u.test(base);
 }
 
 export function isValidOffset(offset: unknown, fileSize: unknown): offset is number {

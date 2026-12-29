@@ -40,13 +40,15 @@ jobs:
       - name: Verify the verification runner
         run: pnpm test:harness
       - name: Run all required package checks
+        id: full
         run: pnpm verify
       - name: Print observed verification summary
         if: always()
+        env:
+          FULL_OUTCOME: ${{ steps.full.outcome }}
         run: |
-          node --input-type=module - <<'NODE'
-          import { existsSync, readFileSync } from 'node:fs';
-          const file = '.artifacts/validation/latest.json';
-          if (existsSync(file)) console.log(readFileSync(file, 'utf8'));
-          else console.log('No verification report: inspect the earlier setup failure.');
-          NODE
+          case "$FULL_OUTCOME" in
+            success) cat .artifacts/validation/full.json ;;
+            failure|cancelled) echo "Full verification: $FULL_OUTCOME. Inspect the verification step." ;;
+            *) echo "Full verification did not run. Inspect the earlier steps." ;;
+          esac

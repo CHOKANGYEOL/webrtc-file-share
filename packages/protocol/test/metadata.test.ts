@@ -6,6 +6,20 @@ describe('file metadata', () => {
     expect(isFileMetadata({ displayName: '가'.repeat(255), size: 0 })).toBe(true);
   });
 
+  it.each(['한글', '가', 'e\u0301', '👩🏽‍💻', '🏳️‍🌈', '1️⃣'])(
+    'accepts intact Unicode labels %j',
+    (displayName) => {
+      expect(isFileMetadata({ displayName, size: 1 })).toBe(true);
+    },
+  );
+
+  it.each([
+    '\u200b', '\u2060', '\u200d', '\u3164', '\u2800', ' \u0301\ufe0f ',
+    '.\u200b.', 'a\u2028b', 'a\u2029b', '\ud800', 'x\udfff.txt',
+  ])('rejects invisible, multiline or malformed labels %j', (displayName) => {
+    expect(isFileMetadata({ displayName, size: 1 })).toBe(false);
+  });
+
   it.each(['', ' ', '.', '.. ', '../file', 'a\\b', 'a\0b', 'a\nb', 'a\u202eb', 'x'.repeat(256)])(
     'rejects ambiguous or unsafe display name %j',
     (displayName) => {

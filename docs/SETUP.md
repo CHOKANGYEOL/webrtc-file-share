@@ -28,7 +28,7 @@ GitHub Public 저장소 생성·remote 설정은 원할 때 진행합니다. 로
 | apps/api | @webrtc/api | lint, typecheck, test, build |
 | apps/client | @webrtc/client | lint, typecheck, test, build:web |
 
-앱 생성 이후에는 `pnpm verify:preflight`와 `pnpm verify`를 진입점으로 사용한다. Windows에서는 직접 `node scripts/verify.mjs`를 실행하면 pnpm.cmd 경로 처리 차이가 생길 수 있다.
+저장소 루트에서 사전 검사는 `pnpm verify:preflight`, 전체 검사는 `pnpm verify`로 실행한다. pnpm이 설정한 `npm_execpath`로 실제 실행 파일을 찾는다. `node scripts/verify.mjs --preflight`를 직접 실행해도 필수 파일·스크립트·테스트 누락 검사는 수행한다. 유효한 pnpm 진입점이 없으면 버전 검사에서 공식 명령을 안내하고 실패한다. 셸이나 PATH의 래퍼로 우회하지 않는다.
 
 root dev 명령은 실제 생성한 앱 scripts에 맞춰 Codex가 추가한다. 생성 전부터 `pnpm dev:client`가 동작한다고 표시하지 않는다.
 
