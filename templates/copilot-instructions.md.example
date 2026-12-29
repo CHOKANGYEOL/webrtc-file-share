@@ -1,0 +1,13 @@
+# Repository guidance
+
+Read root AGENTS.md and docs/STATUS.md before substantial changes. Follow the
+relevant architecture/protocol/testing documents referenced there; preserve
+one Expo client and the NestJS/transfer-core boundaries.
+
+After bootstrap, pnpm verify is the required code milestone check. Do not bypass
+missing tests, delete valid tests to pass, or claim unexecuted checks succeeded.
+Report evidence and update STATUS. No unrequested deployments, paid services or
+merges. This file is a pointer, not a guarantee that every referenced file is
+automatically loaded by every Copilot surface.
+
+# Optional install location: .github/copilot-instructions.md

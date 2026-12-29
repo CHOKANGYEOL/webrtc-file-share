@@ -1,0 +1,10 @@
+# Optional compatibility wrapper
+
+Use this only when the installed Claude Code environment does not already load
+AGENTS.md directly. Do not load duplicate rule trees unnecessarily.
+Copy to repository root as CLAUDE.md when needed.
+
+@AGENTS.md
+
+Read docs/STATUS.md at the start of a task. Use the task-relevant specs referenced
+by AGENTS.md. Do not duplicate those specs in this file.

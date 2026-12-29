@@ -1,0 +1,11 @@
+{
+  "name": "webrtc-file-share",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Planning starter and verification harness; application packages are not scaffolded yet.",
+  "scripts": {
+    "verify": "node scripts/verify.mjs",
+    "verify:preflight": "node scripts/verify.mjs --preflight",
+    "test:harness": "node --test scripts/verify.test.mjs"
+  }
+}

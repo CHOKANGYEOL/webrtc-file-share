@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 1,
+  "commandTimeoutMs": 180000,
+  "targets": [
+    {
+      "name": "@webrtc/protocol",
+      "directory": "packages/protocol",
+      "scripts": ["lint", "typecheck", "test", "build"]
+    },
+    {
+      "name": "@webrtc/transfer-core",
+      "directory": "packages/transfer-core",
+      "scripts": ["lint", "typecheck", "test", "build"]
+    },
+    {
+      "name": "@webrtc/api",
+      "directory": "apps/api",
+      "scripts": ["lint", "typecheck", "test", "build"]
+    },
+    {
+      "name": "@webrtc/client",
+      "directory": "apps/client",
+      "scripts": ["lint", "typecheck", "test", "build:web"]
+    }
+  ]
+}

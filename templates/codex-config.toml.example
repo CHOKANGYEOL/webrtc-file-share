@@ -1,0 +1,10 @@
+# Reference only. Do not overwrite an existing user config or commit credentials.
+# Prefer `codex mcp add` + OAuth login. Uncomment only the servers you use.
+
+# [mcp_servers.figma]
+# url = "https://mcp.figma.com/mcp"
+
+# [mcp_servers.openaiDeveloperDocs]
+# url = "https://developers.openai.com/mcp"
+
+# No model ID, API key, machine-specific path, or permission bypass is prescribed.
