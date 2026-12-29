@@ -1,0 +1,43 @@
+name: Verify
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: pnpm/action-setup@v6
+        with:
+          # No version override: package.json#packageManager is authoritative.
+          run_install: false
+      - name: Reject missing verification targets and version drift
+        run: pnpm verify:preflight
+      - name: Install exact locked dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Verify the verification runner
+        run: pnpm test:harness
+      - name: Run all required package checks
+        run: pnpm verify
+      - name: Print observed verification summary
+        if: always()
+        run: |
+          node --input-type=module - <<'NODE'
+          import { existsSync, readFileSync } from 'node:fs';
+          const file = '.artifacts/validation/latest.json';
+          if (existsSync(file)) console.log(readFileSync(file, 'utf8'));
+          else console.log('No verification report: inspect the earlier setup failure.');
+          NODE

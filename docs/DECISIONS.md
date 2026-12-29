@@ -1,6 +1,6 @@
 # Decisions
 
-작성 기준: 2026-11-19. accepted는 프로젝트 방침이고, validated는 실제 검사 증거가 있을 때만 표시한다.
+갱신일: 2026-12-29. accepted는 프로젝트 방침이고, validated는 실제 검사 증거가 있을 때만 표시한다.
 
 | ID | 상태 | 결정 / 이유 |
 |---|---|---|
@@ -14,6 +14,13 @@
 | ADR-008 | revised | 코드 없는 CI 성공 금지. explicit target runner, frozen lock, 실제 앱 후 CI 활성화 |
 | ADR-009 | accepted | 로컬 Codex 수정 루프+CI 독립 검증. 자동 복구 봇/자체 에이전트 런타임은 당장 만들지 않음 |
 | ADR-010 | accepted | public repo 문서는 공개하되 미구현 계획과 관측 결과를 구분 |
+
+## ADR-011 · M0 도구와 네이티브 프로젝트 관리
+
+- **accepted** · [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/)과 공식 기본 템플릿 58.0.41의 React/RN 조합, [NestJS 12](https://docs.nestjs.com/first-steps)를 사용한다. 이미 설치된 Node 26.15.1과 pnpm 12.29.0으로 검증했다. 정확한 직접 의존성은 각 package.json에, 전이 의존성은 pnpm-lock.yaml에 기록한다.
+- Expo의 기본 Metro 모노레포 지원을 사용한다. 네이티브 프로젝트는 CNG와 config plugin을 우선한다. S1에서 재생성 가능성을 검증할 때까지 ios/android 디렉터리를 Git에서 숨기지 않는다. 직접 수정이 필요하면 재생성 전에 관리 방식을 다시 결정한다.
+- NestJS는 TypeScript로 CommonJS 출력을 빌드한다. Jest에서 NestJS 12의 ES 모듈을 읽을 때만 VM 모듈 옵션을 사용한다. API는 로컬 루프백에 바인딩한다. 기기 접근은 S1에서 별도 구성한다.
+- [M0 검증 결과](STATUS.md)는 로컬 HTTP와 웹 빌드까지다. 네이티브 개발 빌드와 WebRTC 모듈 호환성은 아직 확인하지 않았다.
 
 ## 앞선 패키지에서 고친 것
 

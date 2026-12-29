@@ -2,10 +2,20 @@
   "name": "webrtc-file-share",
   "version": "0.0.0",
   "private": true,
-  "description": "Planning starter and verification harness; application packages are not scaffolded yet.",
+  "description": "Expo and NestJS workspace for peer-to-peer file sharing",
   "scripts": {
     "verify": "node scripts/verify.mjs",
     "verify:preflight": "node scripts/verify.mjs --preflight",
-    "test:harness": "node --test scripts/verify.test.mjs"
+    "test:harness": "node --test scripts/verify.test.mjs",
+    "dev:api": "pnpm --dir apps/api run dev",
+    "dev:client": "pnpm --dir apps/client run start",
+    "dev:web": "pnpm --dir apps/client run web"
+  },
+  "packageManager": "pnpm@12.29.0",
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0"
   }
 }

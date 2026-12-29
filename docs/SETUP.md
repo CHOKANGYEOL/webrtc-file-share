@@ -1,5 +1,7 @@
 # 초기 설정 — 개발자와 Codex의 역할
 
+현재 저장소의 실행 방법은 [README](../README.md)와 [검증 기록](STATUS.md)을 따릅니다. 1~3절은 초기 starter에서 M0를 구성할 때의 참고 자료입니다. 기존 앱에 생성 명령을 다시 실행하지 않습니다.
+
 ## 1. 패키지를 놓을 위치
 
 새 프로젝트라면 빈 로컬 `webrtc-file-share` 폴더에 ZIP 내용을 풉니다. **기존 저장소가 있다면 바로 덮어쓰지 말고 diff를 비교해 필요한 변경만 합칩니다.** 이 ZIP은 package.json과 AGENTS.md도 포함합니다.
@@ -12,7 +14,7 @@ GitHub Public 저장소 생성·remote 설정은 원할 때 진행합니다. 로
 
 1. 로컬 OS·Git 상태·Node·pnpm·Codex 버전을 확인한다. 설치된 호환 도구를 우선 재사용한다.
 2. 현재 Expo/NestJS 공식 문서와 템플릿의 호환 버전을 확인한다. Expo SDK, React, RN을 임의의 최신 조합으로 맞추지 않는다.
-3. Node 정확한 버전을 `.node-version`, pnpm 정확한 버전을 root `packageManager`에 기록한다. 이 패키지가 아직 버전을 고정하지 않은 것은 실행 검증 없이 임의로 못 박지 않기 위해서다.
+3. Node 정확한 버전을 `.node-version`, pnpm 정확한 버전을 root `packageManager`에 기록한다. M0에서 고정한 값을 사용한다.
 4. 아래 네 package를 생성한다. 생성 도구가 비어 있지 않은 폴더를 덮어쓰면 안 된다. 필요하면 임시 폴더에 생성 후 merge한다.
 5. 타입·lint·테스트·build 스크립트, 실제 테스트, `pnpm-lock.yaml`을 만든다.
 6. `pnpm verify:preflight`, `pnpm test:harness`, `pnpm verify`를 실행한다.

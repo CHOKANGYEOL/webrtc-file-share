@@ -2,7 +2,7 @@
 
 ## 명령 계약
 
-현재 패키지에는 검증 러너와 그 자체 테스트만 있다. Bootstrap 완료 후:
+M0부터 다음 명령으로 검증한다. 실제 수행 결과와 미검증 범위는 [STATUS](STATUS.md)에 기록한다.
 
 - `pnpm verify:preflight`: 정확한 도구 버전·lock·4개 패키지·필수 scripts·테스트 파일 존재를 검사한다.
 - `pnpm test:harness`: 검증 러너의 실패/실행 경로를 시험한다.

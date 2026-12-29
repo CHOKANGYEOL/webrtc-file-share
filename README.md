@@ -1,15 +1,19 @@
-# WebRTC File Share — Codex Starter v2
+# WebRTC File Share
 
-Expo 한 프로젝트로 iOS·Android·Web을 개발하는 파일 공유 사이드 프로젝트의 **개발 인계 패키지**입니다. Public GitHub 포트폴리오를 목표로 합니다.
+Expo 한 프로젝트로 iOS·Android·Web에서 파일을 주고받는 서비스를 개발합니다.
 
-**현재 상태: 앱 미생성.** 이 패키지에는 설계·작업 지침·검증 러너가 있습니다. 실행 가능한 파일 공유 앱, 실제 전송 성공, MCP 연결 완료, CI 운영을 의미하지 않습니다.
+**M0에서 실행할 수 있는 기능은 로컬 API 연결 확인입니다.** Expo 화면에서 NestJS의 상태를 확인하고 실패하면 다시 시도할 수 있습니다. 파일 전송과 네이티브 연결은 후속 단계입니다. [검증 기록과 다음 작업](docs/STATUS.md)을 참고하세요.
 
 ## 시작하기
 
-1. [초기 설정](docs/SETUP.md)을 읽습니다.
-2. Codex에서 이 폴더를 열고 [첫 작업 프롬프트](prompts/00-bootstrap.md)를 전달합니다.
-3. 환경 구축 다음에는 [네이티브·파일 I/O 검증](prompts/01-capabilities.md)을 진행합니다.
-4. 이후 작업은 [현재 상태](docs/STATUS.md)와 [개발 순서](docs/ROADMAP.md)에서 이어갑니다.
+[.node-version](.node-version)의 Node.js 26.15.1과 [package.json](package.json)의 pnpm 12.29.0을 사용합니다. nvm을 쓴다면 `nvm use "$(cat .node-version)"`으로 설치된 Node 버전을 선택할 수 있습니다.
+
+```bash
+pnpm install --frozen-lockfile
+pnpm dev:api
+```
+
+다른 터미널에서 저장소 루트로 이동해 `pnpm dev:web`을 실행합니다. [로컬 웹](http://localhost:8081)에서 **연결 확인**을 누르면 [GET /health](http://localhost:3000/health) 응답을 확인합니다. 기본 설정은 같은 컴퓨터에서 실행하는 경우를 가정합니다.
 
 ## 제품 방향
 
@@ -24,22 +28,21 @@ Expo 한 프로젝트로 iOS·Android·Web을 개발하는 파일 공유 사이�
 | 역할 | 선택 |
 |---|---|
 | 클라이언트 | Expo + React Native + React Native Web + TypeScript |
-| 백엔드 | NestJS, 초기 로컬 단일 프로세스 시그널링 |
+| 백엔드 | NestJS 로컬 API, 시그널링은 이후 구현 |
 | 공통 코드 | `@webrtc/protocol`, `@webrtc/transfer-core` |
-| 테스트 | 공통 코드 Vitest, Expo jest-expo, NestJS Jest, 웹 Playwright |
-| 인프라 | 웹 Vercel, TURN Cloudflare; API 공개 배포는 별도 결정 |
+| 테스트 | 공통 코드 Vitest, Expo jest-expo, NestJS Jest (웹 Playwright는 도입 전) |
+| 인프라 | 웹 Vercel과 TURN Cloudflare를 검토 중이며 배포 전 |
 | 개발 협업 | Codex + AGENTS.md + 선택적 Figma/Expo MCP + GitHub CI |
 
-## 검증 상태를 정확히 읽기
+## 검증
 
 ```bash
-node --test scripts/verify.test.mjs
-node scripts/verify.mjs --preflight
+pnpm verify:preflight
+pnpm test:harness
+pnpm verify
 ```
 
-첫 명령은 **검증 러너 자체 테스트**입니다. 두 번째 명령은 앱·버전·lockfile이 아직 없으므로 실패하는 것이 정상입니다. 앱을 만든 뒤 `pnpm verify`가 필수 패키지의 실제 검사를 수행해야 합니다. 러너 테스트 통과를 제품 테스트 통과로 표시하지 않습니다.
-
-CI 예시는 `templates/ci.yml.example`에 있으며 아직 활성화되지 않았습니다.
+preflight는 도구 버전과 필수 검사 대상을 확인합니다. harness는 검사 러너 자체를 시험합니다. verify는 네 패키지의 lint, 타입 검사, 테스트와 빌드까지 실행합니다. 웹 출력은 `apps/client/dist`에 생성됩니다. [CI](.github/workflows/ci.yml)는 PR과 main push에서 같은 검사와 frozen 설치를 수행하도록 구성했습니다.
 
 ## 문서 소유권
 
