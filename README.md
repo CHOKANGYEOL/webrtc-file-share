@@ -2,7 +2,9 @@
 
 Expo 한 프로젝트로 iOS·Android·Web에서 파일을 주고받는 서비스를 개발합니다.
 
-**M0에서 실행할 수 있는 기능은 로컬 API 연결 확인입니다.** Expo 화면에서 NestJS의 상태를 확인하고 실패하면 다시 시도할 수 있습니다. 파일 전송과 네이티브 연결은 후속 단계입니다. [검증 기록과 다음 작업](docs/STATUS.md)을 참고하세요.
+홈에서 로컬 API 상태를 확인하거나 **S1 연결 실험 열기**로 WebRTC 바이너리 검사를 시작할 수 있습니다. 같은 Wi-Fi에서 Galaxy Z Flip6와 Chrome이 새 세션 두 번 모두 양방향 256바이트를 정확히 주고받아 S1 종료 기준을 충족했습니다. iOS는 시뮬레이터에서 확인했고 실기기는 **NOT VERIFIED**입니다. 파일 전송은 구현 전입니다.
+
+[실기기 실험 절차](docs/S1_WEBRTC.md) · [검증 기록과 다음 작업](docs/STATUS.md)
 
 ## 시작하기
 
@@ -16,6 +18,14 @@ pnpm dev:api
 다른 터미널에서 저장소 루트로 이동해 `pnpm dev:web`을 실행합니다. [로컬 웹](http://localhost:8081)에서 **연결 확인**을 누르면 [GET /health](http://localhost:3000/health) 응답을 확인합니다. 기본 설정은 같은 컴퓨터에서 실행하는 경우를 가정합니다.
 
 API 설정을 바꾸려면 [예제](.env.example)의 서버 항목만 `apps/api/.env`에 넣습니다. `pnpm dev:api`와 빌드 후 실행하는 `pnpm --dir apps/api run start` 모두 셸 환경변수, 해당 파일, 기본값 순으로 적용합니다. `CLIENT_ORIGINS`는 쉼표로 구분합니다. API 포트를 바꾸면 `apps/client/.env`의 `EXPO_PUBLIC_API_URL`도 맞춥니다.
+
+### 실기기에서 API 연결 확인
+
+1. 개발 컴퓨터와 휴대폰을 같은 신뢰할 수 있는 LAN에 연결합니다. 기존 API를 종료하고 저장소 루트에서 `API_HOST=0.0.0.0 pnpm dev:api`를 실행합니다. 이 설정은 모든 IPv4 인터페이스에서 요청을 받습니다.
+2. `apps/client/.env`에 `EXPO_PUBLIC_API_URL=http://<개발 컴퓨터의 LAN IPv4 주소>:3000`을 설정한 뒤 Expo 앱을 새로고침합니다. 주소 변경이 반영되지 않으면 Metro를 재시작합니다.
+3. 휴대폰 브라우저에서 같은 주소의 `/health`가 `{"status":"ok"}`를 반환하는지 확인하고 앱에서 **연결 확인**을 누릅니다.
+
+테스트 후 API를 종료하고 `API_HOST`를 지정하지 않은 상태로 `pnpm dev:api`를 실행하면 기본값인 `127.0.0.1`로 돌아갑니다. 컴퓨터에서만 테스트할 때는 클라이언트 주소도 `http://localhost:3000`으로 되돌립니다.
 
 ## 제품 방향
 

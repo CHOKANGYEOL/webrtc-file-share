@@ -1,10 +1,148 @@
 # 현재 상태
 
-2026-12-29 · **M0 로컬 종료 기준 충족** · 독립 리뷰 6건 해결 확인 · [S1](ROADMAP.md)은 시작 전
+2026-12-30 · **S1 종료 기준 충족. Android 실기기 ↔ Web 통과. 독립 리뷰 대기.** [실기기 절차](S1_WEBRTC.md) · [기술 결정](DECISIONS.md)
+
+## S1 · 확인한 범위
+
+`feat/s1-native-webrtc`의 M0 병합 커밋 `24f08e2`에서 시작했다. 기존 API 상태 확인을 유지하고 단일 Expo 앱에 데이터 전용 실험 화면을 추가했다. [웹](../apps/client/src/spike/peer.web.ts)과 [네이티브](../apps/client/src/spike/peer.native.ts) 어댑터가 [동일한 세션 코드](../apps/client/src/spike/session.ts)를 사용한다. 제품 시그널링, 실제 파일 전송과 S2 작업은 포함하지 않는다.
+
+### 실기기용 API 주소 설정 · 2026-12-30
+
+[실기기 연결 확인](../README.md)용으로 NestJS에 `API_HOST`를 추가했다. 미설정·공백이면 `127.0.0.1`을 유지한다. Expo의 기존 `EXPO_PUBLIC_API_URL`은 Git에서 제외한 `apps/client/.env`에 개발 컴퓨터의 LAN 주소로 설정했다.
+
+- 기본값으로 임시 포트에서 루프백 응답과 LAN 접근 실패를 확인했다. `API_HOST=0.0.0.0 pnpm dev:api` 실행 후 IPv4 전체 인터페이스의 3000번 포트에서 수신했다. Mac에서 루프백과 LAN 주소로 각각 요청한 `GET /health`가 모두 HTTP 200과 `{"status":"ok"}`를 반환했다.
+- Metro의 iOS 개발 번들에 지정한 LAN 주소가 반영됐다. iPhone에서 직접 보낸 HTTP 요청은 **NOT VERIFIED**다. S1의 WebRTC 신호 교환은 이 API를 사용하지 않는다.
+- `pnpm verify:preflight`, `pnpm --dir apps/api run typecheck`, 같은 위치의 `run test`(9개)와 `run build`, `pnpm verify`(17개 명령, 90개 테스트)가 통과했다. 아래 S1 판정 이후 API 바인딩 테스트 3개를 추가했다.
+
+### 종료 판정 재검증 · 2026-12-30 13:22~13:24 KST
+
+**S1 통과 · 독립 리뷰 가능.** 아래 최초 통과 기록과 같은 작업 트리에서 Galaxy Z Flip6(SM-F741N, Android 17/API 37)와 macOS 27.3.1 arm64의 헤드리스 Chrome 159.0.8154.113으로 두 세션을 추가 실행했다. 시작 시 Galaxy는 이동통신만 사용했다. Wi-Fi 연결 후 Mac과 같은 IPv4 서브넷임을 확인했다. 앱 코드·의존성·종료 조건은 변경하지 않았다.
+
+| 새 세션 | Galaxy → Chrome | Chrome → Galaxy | Android ICE 수집 완료 후 후보 도착 | 종료 주체 |
+|---|---|---|---|---|
+| 1 | 256/256 B 일치 | 256/256 B 일치 | 6ms, 15ms | Chrome |
+| 2 · 양쪽 다시 시작 | 256/256 B 일치 | 256/256 B 일치 | 4ms, 8ms | Galaxy |
+
+- 두 번 모두 Galaxy Offer에 후보 2개, Chrome Answer에 mDNS 후보 1개가 포함됐다. 세션마다 새 피어와 서로 다른 ICE ufrag를 확인했다. 두 Peer는 `connected`, Android ICE는 `completed`, Chrome ICE는 `connected`였다. Chrome에서 선택된 경로는 UDP host ↔ host였다.
+- 양쪽 화면에서 수신 데이터 전체가 일치했다. Chrome의 `s1-bytes`는 `ordered=true`, 두 부분 신뢰성 제한은 `null`, 송수신 통계는 각 256 B였다. 매번 양쪽의 DataChannel·Peer·ICE·Signaling이 모두 `closed`였고 Android 피어 0·1 각각에서 close, 네트워크 감시 중지, dispose를 확인했다. 두 번째 종료 후 양쪽이 홈으로 복귀했다.
+- APK와 설치 패키지에 CAMERA·RECORD_AUDIO 선언이 없었다. 두 세션에서 미디어 권한 요청 화면이 나타나지 않았고 실행 전후 두 AppOps 모두 `ignore`로 접근 기록이 없었다. Chrome의 getUserMedia 호출은 0회였다. 재설치 전부터 로컬 네트워크 권한은 허용 상태였다.
+
+아래 검증 명령을 다시 실행했다. 이번에는 기존 Android 프로젝트에서 `NODE_ENV=development ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a --max-workers=4 --console=plain --offline`으로 증분 빌드했다. 463개 작업 중 21개를 실행하고 442개는 최신 상태였다. SDK 추가 설치 없이 `adb -d install -r`과 개발 앱 실행에 성공했다. `python3 -u .artifacts/s1_pair.py`로 두 화면을 조작하고 앱 프로세스의 logcat과 대조했다. 검사 후 앱과 Metro를 종료하고 포트 연결을 해제했다.
+
+`pnpm verify:preflight`, `pnpm test:harness`(28개), `pnpm verify`(17개 명령, 패키지 테스트 87개), `git diff --check`가 통과했다. 패키지 테스트에는 기존 M0 61개와 늦은 ICE 후보 관련 3건을 포함한 S1 26개가 들어 있다. iOS 실기기는 **NOT VERIFIED**이며 추가 검증 항목이다.
+
+### Android 실기기 최초 통과 · 2026-12-30
+
+**최종 결과** · `24f08e2` 기반 작업 트리에서 Galaxy Z Flip6(SM-F741N, Android 17/API 37)와 macOS 27.3.1 arm64의 헤드리스 Chrome 159.0.8154.113을 같은 Wi-Fi 서브넷에 연결했다. 개발 APK와 `pnpm verify`가 생성한 웹 화면에서 다음 두 세션을 검증했다. 각 회차에 Android가 Offer, Chrome이 Answer를 만들었다.
+
+| 세션 | Android → Chrome | Chrome → Android | 종료 |
+|---|---|---|---|
+| 1 | 0부터 255까지 256/256 B 일치 | 255부터 0까지 256/256 B 일치 | Chrome에서 종료, 양쪽 정상 종료 |
+| 2 · 양쪽 다시 시작 | 256/256 B 일치 | 256/256 B 일치 | Galaxy에서 종료, 양쪽 정상 종료 후 홈 복귀 |
+
+- **연결** · 각 회차에 새 피어와 새 ICE 자격 정보를 사용했다. 데이터 전용 SDP에 Offer 후보 2개, Answer 후보 1개(mDNS)가 포함됐다. 양쪽 Peer는 `connected`, Android ICE는 `completed`, Chrome ICE는 `connected`였다. Chrome의 `getStats()`에서 선택된 후보 쌍은 두 번 모두 UDP host ↔ host였다. 외부 STUN/TURN은 사용하지 않았다.
+- **데이터** · 양쪽 화면에서 `DataChannel open · reliable ordered`, 전송 요청 및 수신 일치 각 256 B를 확인했다. Chrome에서 `s1-bytes`의 ordered는 true, maxRetransmits와 maxPacketLifeTime은 모두 null, bytesSent와 bytesReceived는 각각 256이었다. [세션 코드](../apps/client/src/spike/session.ts)가 수신한 ArrayBuffer의 길이와 각 바이트를 대조했다.
+- **권한** · APK와 설치 패키지에 CAMERA·RECORD_AUDIO 선언이 없었다. 최초 개발 앱 실행 전후 ACCESS_LOCAL_NETWORK가 미허용에서 허용으로 바뀌었다. 최초 권한 창 문구는 직접 확인하지 못했다. 최종 두 세션에서는 Android 권한 요청 화면이 나타나지 않았고 두 미디어 AppOps에 접근 기록이 없었다. Chrome의 getUserMedia 호출도 0회였다.
+- **정리** · 매번 양쪽 모두 DataChannel, Peer, ICE, Signaling이 `closed`였다. Android 로그에서 피어 0과 1 각각의 `PeerConnection.close()`, 네트워크 감시 종료, `PeerConnection.dispose()`를 확인했다. 검사 후 임시 Chrome 프로필과 서버를 정리하고 개발 앱과 Metro를 종료했다.
+
+**실기기에서 발견한 문제와 수정** · 초기에는 Wi-Fi가 연결되지 않아 같은 LAN에 연결한 뒤 진행했다. 개발 런처의 첫 번들 로드 오류는 Metro 주소를 지정해 앱을 다시 열어 해결했다. 최초 Android Offer에서는 후보가 없다는 오류로 전송 전에 중단됐다. 네이티브 로그로 수집 완료 뒤에 후보가 도착하는 순서를 확인했다. 임시 진단 APK는 일반 개발 APK로 교체했다. ICE 재시작을 넣은 비교 실험에서도 왕복했지만 최종 구현은 재협상하지 않는다.
+
+[세션 코드](../apps/client/src/spike/session.ts)는 후보가 비어 있으면 수집을 유지하고, 완료 뒤 도착하는 `icecandidate` 이벤트를 모아 마지막 이벤트 100ms 후 최신 로컬 SDP를 검사한다. 기존 20초 제한, 데이터 전용 SDP와 후보 필수 조건은 유지한다. 최종 로그에서 수집 완료 뒤 각각 6·16ms, 8·15ms에 두 후보가 도착했다. 회차당 Offer는 한 번만 생성했다.
+
+| 최종 검사 | 결과 |
+|---|---|
+| `EXPO_OFFLINE=1 pnpm --dir apps/client exec expo install --check`, `pnpm peers check` | 오프라인 검사 신뢰도 경고와 함께 버전 일치. peer 충돌 없음. 아래 SDK 구성과 고정된 Expo 58.1.5, RN 0.88.2, expo-dev-client 58.0.23, react-native-webrtc 155.0.2로 실제 실행 |
+| 아래와 같은 arm64 `:app:assembleDebug`, `adb -d install -r apps/client/android/app/build/outputs/apk/debug/app-debug.apk` | JDK 21.0.2로 증분 빌드 및 재설치 성공. 필요한 SDK 구성 요소가 이미 설치돼 있었다. 이전 Java 플러그인 자동 감지와 Gradle 10 관련 경고가 남았다 |
+| `EXPO_OFFLINE=1 pnpm --dir apps/client exec expo start --dev-client --localhost --port 18847`, `adb -d reverse --no-rebind tcp:18847 tcp:18847`, `adb -d shell am start -S -W`로 개발 URL 실행 | 일반 APK에서 홈과 S1 화면 실행 성공. 종료 후 `adb -d reverse --remove tcp:18847` 실행 |
+| `python3 -u .artifacts/s1_pair.py` (임시 로컬 도구), `adb -d shell logcat`, `dumpsys package`, `cmd appops get` | ADB UI Automator와 Chrome 화면에서 신호를 자동 입력했다. 긴 Answer는 나누어 입력 후 전체가 원본과 일치할 때만 적용했다. 로컬 도구는 SDP·ICE와 검사 상태를 교환했다. 바이너리는 DataChannel로만 전송했다 |
+| `pnpm verify:preflight`, `pnpm --dir apps/client run test --runTestsByPath test/session.test.ts`, `pnpm test:harness` | 사전 검사, 세션 24개, 별도 하네스 28개 통과. [회귀 검사](TEST_PLAN.md)에 늦은 후보, 기존 기한 만료, 대기 중 종료 3건 추가 |
+| `pnpm verify`, `git diff --check` | lint·strict 타입 검사·테스트·빌드 등 17개 명령과 공백 검사 통과. protocol 40, transfer-core 12, API 6, client 29로 총 87개(M0 61, S1 26) |
+
+**NOT VERIFIED** · iOS 실기기는 추가 검증 항목이다. 기존 iOS 시뮬레이터 및 Chrome 간 기록은 아래에 보존했다. 최종 ICE 수정 후 두 조합을 다시 실행하지 않았다. OS 클립보드 수동 교환, 다른 기기·망, NAT/TURN, 장시간 리소스 누수, 백그라운드 실행은 미검증이다. S2 파일 I/O 및 메모리 측정은 시작하지 않았다.
+
+### Android 최초 빌드와 설치 기록 · Wi-Fi 연결 전
+
+당시 SM-F741N은 이동통신을 사용했고 Android ↔ Web 왕복은 **NOT VERIFIED**였다.
+
+| 실행한 검사 | 결과 |
+|---|---|
+| `java -version`, `adb version`, `adb devices -l`, `adb -d shell getprop`으로 모델·버전·ABI 조회 | macOS 27.3.1 arm64, JDK 21.0.2, ADB 37.0.3. SM-F741N, Android 17, API 37, arm64-v8a, USB 상태 `device` |
+| `pnpm verify:preflight`, `CI=1 EXPO_OFFLINE=1 pnpm --dir apps/client exec expo prebuild --no-install --platform android` | 통과. 기존 Android 프로젝트가 없어 새로 생성했다. package.json 변경 없음 |
+| `EXPO_OFFLINE=1 pnpm --dir apps/client exec expo install --check` | 설치 버전 일치. 오프라인 검사 신뢰도 경고가 있어 실제 빌드 결과도 대조했다 |
+| `apps/client/android`에서 `NODE_ENV=development ./gradlew :app:assembleDebug -PreactNativeArchitectures=arm64-v8a --max-workers=4 --console=plain` | Gradle 9.4.1, AGP 9.2.1, Kotlin 2.2.10, compileSdk 37, targetSdk 36, minSdk 24. SDK Platform android-37.0에서 463개 작업 성공. 7분 44초 소요. Gradle 10에서 제거될 API 경고가 남았다 |
+| SDK 설치 내역 | Gradle이 Build Tools 37.0.0, NDK 27.1.12297006, CMake 3.22.1을 자동 설치했다. 기존 Build Tools 36.0.0도 유지했다 |
+| `aapt2 dump permissions`, `unzip -Z1`, `adb -d install apps/client/android/app/build/outputs/apk/debug/app-debug.apk`, `adb -d shell dumpsys package dev.webrtcfileshare.spike` | arm64 WebRTC 네이티브 라이브러리 포함. Debug 0.0.0(1) 설치 성공. 자동 권한 허용 없이 설치했고 APK와 설치 패키지에서 CAMERA·RECORD_AUDIO 선언이 없었다. ACCESS_LOCAL_NETWORK는 별도 선언됨 |
+| `pnpm test:harness`, `pnpm verify` | 하네스 28개와 패키지 테스트 84개 통과. M0 61개 포함. protocol 40, transfer-core 12, API 6, client 26. lint, strict 타입 검사, 테스트, 빌드 등 17개 명령 통과 |
+
+### Android 환경 준비 전 재부팅 복구 기록 · 2026-12-30
+
+복구 시 수정 9개와 미추적 10개, 스테이징 0개였다. 이전 전체 검사 보고서와 하네스 로그, 두 플랫폼의 Hermes 산출물이 남아 있었다. Node 26.15.1, pnpm 12.29.0과 직접 의존성 41개가 고정 버전과 일치해 원본 설치를 유지했다.
+
+기존 종료 화면은 시간 초과로 피어를 정리해도 모든 상태를 `closed`로 표시했다. 이제 열린 채널의 close와 피어의 signalingState 종료를 각각 최대 1.5초 기다린다. 확인이 늦어지면 오류를 표시하고 Peer, ICE, DataChannel의 마지막 관찰값을 남긴다. 상대가 바이트 확인 전에 종료한 경우도 오류로 구분한다.
+
+| 실행한 검사 | 결과 |
+|---|---|
+| `pnpm verify:preflight`, `pnpm test:harness` | 통과. 하네스 28개, 실패·건너뜀·todo 0개 |
+| `pnpm --dir apps/client run test`, 같은 위치의 `run typecheck`, `run lint` | 모두 통과. 네이티브 종료 이벤트 지연·누락, 수신 전 종료, 화면 재진입 후 이전 피어 정리를 추가로 검증했다. 채널 종료 시간 초과 검증도 강화했다 |
+| `pnpm verify` | 최종 lint, strict 타입 검사, 테스트, 빌드 포함 17개 명령 통과. protocol 40, transfer-core 12, API 6, client 26으로 총 84개. M0 61개 포함 |
+| `pnpm --dir apps/client exec expo export --platform ios --platform android --output-dir ../../.artifacts/native-export-recovery` | iOS와 Android Hermes 번들 생성 성공 |
+| `node .artifacts/s1-recovery-smoke.mjs` (임시 로컬 검사 도구) | macOS 27.3.1 arm64의 헤드리스 Chrome 159.0.8154.113에서 빌드된 웹 화면 두 개와 로컬 NestJS 실행. 수정 전후 각각 API 상태 확인, 신호 입력, 왕복 2회, 재시작과 홈 복귀 통과 |
+| 임시 복사본에서 `pnpm verify:preflight`, `pnpm install --offline --frozen-lockfile`, 클라이언트에서 `CI=1 EXPO_OFFLINE=1 pnpm exec expo prebuild --no-install --platform ios` | 사전 검사, 고정 설치와 iOS 프로젝트 생성 성공 |
+| 임시 경로에서 `gem install cocoapods -v 1.17.0 --no-document`, 생성된 ios에서 `pod install`, 아래 기록과 동일한 `xcodebuild` 명령 | Xcode 27.3, 116개 Pod, JitsiWebRTC 155.0.1. 시뮬레이터 Debug 빌드 성공. WebRTC.framework 확인. Info.plist에 카메라·마이크 사용 설명 없음 |
+| `CI=1 EXPO_OFFLINE=1 pnpm exec expo start --dev-client --localhost --port 18846`, `xcrun simctl install`, `xcrun simctl launch --terminate-running-process <기기> dev.webrtcfileshare.spike --initialUrl http://127.0.0.1:18846/` | iPhone 17 시뮬레이터 iOS 27.3 ↔ Chrome 왕복과 양쪽 종료 2회 통과. Metro의 manifest asset 해석 경고가 있었고 아이콘·폰트는 확인하지 않음 |
+| `ioreg -p IOUSB -w0`, `command -v adb sdkmanager`, `xcrun xcdevice list --timeout 4` | USB에 연결된 휴대폰 없음. Android SDK 경로와 adb 미확인. Xcode 등록 iPhone도 사용 불가. **Android·iOS 실기기 NOT VERIFIED** |
+| `git diff --check`, `git diff --cached --check`, 로컬 문서 대조 | 통과. README와 S1 관련 문서 4개의 로컬 링크 38개, UI 버튼명 7개, 패키지 버전 4개 확인 |
+
+최종 웹 검사에서 두 화면 모두 Peer connected, ICE connected 또는 completed, reliable ordered 채널 open과 송신 요청·수신 일치 각 256 B를 확인했다. 첫 회는 Answer 측, 두 번째는 Offer 측에서 종료했고 매번 양쪽 모두 Peer, DataChannel, Signaling이 closed였다. 같은 Chrome의 두 프레임에서 기본 mDNS 후보와 실제 DataChannel을 사용했다. 스크립트로 버튼과 입력란을 조작했으며 서로 다른 기기, OS 클립보드, 실제 LAN이나 CI에서의 성공을 의미하지 않는다.
+
+**종료 처리 수정 후 iOS 재검증** · 같은 Mac의 iPhone 17 시뮬레이터에서 Offer를 만들고 Chrome의 웹 화면에서 Answer를 생성했다. 두 번 모두 iOS의 Peer connected, ICE completed, 채널 open과 양방향 256/256 B 일치를 확인했다. 첫 회는 웹, 두 번째는 새 연결에서 iOS가 종료했다. 매번 양쪽에서 DataChannel, Peer, Signaling이 closed였고 iOS의 ICE도 closed였다. 카메라·마이크 권한을 부여하지 않았다.
+
+시뮬레이터에서는 임시 진입점으로 원본과 동일한 어댑터와 세션 코드를 실행했다. 루프백 HTTP로 SDP·ICE와 검사 상태를 교환하고 테스트 바이트는 DataChannel로만 보냈다. 실기기의 권한 요청 여부, 수동 복사·붙여넣기와 OS 수준의 자원 해제는 **NOT VERIFIED**다. JS heap과 네이티브 메모리는 측정하지 않았다. 파일 I/O와 메모리 측정은 S2에 둔다.
+
+### 재부팅 전 S1 실험 기록
+
+| 확인 대상 | 관찰 결과 |
+|---|---|
+| 개발 빌드 설정 | Expo 58.1.5, RN 0.88.2, expo-dev-client 58.0.23, react-native-webrtc 155.0.2. Android·iOS prebuild와 JS 번들 생성 성공 |
+| Android 실기기 ↔ Web | **NOT VERIFIED**. adb, Android SDK 경로, 연결된 Android 기기를 확인하지 못했다. WebRTCModulePackage 자동 연결 설정과 권한 제거 지시를 확인했다. APK 컴파일, 설치, 양방향 연결·종료와 런타임 권한은 미검증 |
+| iOS 시뮬레이터 ↔ Chrome | **조건부 성공**. macOS 27.3.1 arm64, Xcode 27.3, iPhone 17 시뮬레이터 iOS 27.3과 동일 Mac의 헤드리스 Chrome 159.0.8154.113. 시뮬레이터 Offer → 기본 Chrome Answer로 3회 성공. 마지막 1회는 SDK 지연 로딩 위치를 바꾼 최종 어댑터로 재실행 |
+| 채널 및 바이트 | Peer connected, ordered 채널 open, 부분 신뢰성 제한 미설정. iOS → Chrome 256/256 B, Chrome → iOS 256/256 B 전부 일치. Chrome 종료 후 양쪽 세션 closed 확인 |
+| 권한과 정리 | 미디어 트랙이나 getUserMedia 호출 없이 실행했다. iOS Debug 앱에 카메라·마이크 사용 설명이 없고 테스트 중 권한을 부여하지 않았다. 타이머·리스너 정리는 단위 테스트로 확인했다. 실기기 권한 팝업과 OS 수준 리소스 해제는 **NOT VERIFIED** |
+| iOS 실기기, 화면 수동 조작 | **NOT VERIFIED**. 연결 가능한 iOS 실기기가 없었다. 실제 앱의 신호 복사·붙여넣기까지 수행한 결과는 없다 |
+
+임시 복사본의 테스트 진입점에서 실제 어댑터와 세션 코드를 실행했다. 임시 루프백 HTTP 도구가 완성된 SDP·ICE와 검사 상태만 교환했고 테스트 바이트는 RTCDataChannel로만 전달했다. 앱 자체에서는 신호를 직접 복사한다. 같은 Mac의 결과이므로 실제 Wi-Fi를 경유하는 기기 간 연결, NAT 통과 또는 TURN을 검증한 것으로 해석하지 않는다. 테스트 서버와 전용 시뮬레이터, 임시 복사본은 정리했다.
+
+### 재부팅 전 S1 실행 명령
+
+| 실행한 명령 | 결과 |
+|---|---|
+| 변경 전 `pnpm verify:preflight`, `pnpm test:harness`, `pnpm verify` | M0 하네스 28개, 패키지 테스트 61개, 전체 명령 17개 통과 |
+| `pnpm --dir apps/client add --save-exact expo-dev-client@58.0.23 react-native-webrtc@155.0.2` | 두 직접 의존성과 lockfile 갱신 |
+| `pnpm install --frozen-lockfile --offline`, `pnpm peers check`, `pnpm --dir apps/client exec expo install --check` | 고정 설치 성공, peer 충돌 없음, Expo 검사 통과. 기존 전이 의존성 지원 종료 경고가 남음 |
+| 클라이언트에서 `pnpm exec expo prebuild --no-install --platform all` | 독립된 두 복사본의 Android manifest와 Info.plist가 각각 일치. 앱의 기존 네이티브 디렉터리는 없었음 |
+| `pnpm --dir apps/client exec expo-modules-autolinking react-native-config --platform android --json` | WebRTCModulePackage 확인. 최초 실행에서 출력 형식을 잘못 읽어 --json을 명시하고 재검사 |
+| 임시 Ruby gem 경로의 `gem install cocoapods --no-document`, 생성된 ios에서 `pod install` | CocoaPods 1.17.0과 JitsiWebRTC 155.0.1 설치 성공. 임시 CocoaPods 도구는 정리함 |
+| `xcodebuild -workspace WebRTCFileShare.xcworkspace -scheme WebRTCFileShare -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath ../../../DerivedData -jobs 5 ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO build` | BUILD SUCCEEDED. 실행 래퍼의 후속 zsh 변수 대입은 실패했다. 빌드 로그, WebRTC.framework, simctl 설치와 실행으로 산출물 확인 |
+| `CI=1 EXPO_OFFLINE=1 pnpm exec expo start --dev-client --localhost --port 18846`, `xcrun simctl install`, `xcrun simctl launch` | 초기 URL 열기만으로는 시간 초과. 개발 앱을 --initialUrl로 직접 기동한 후 임시 테스트 진입점과 Chrome 간 결과는 위 표와 같음 |
+| `pnpm --dir apps/client run test` | 22개 통과. 신호·바이트 오류, 잘못된 채널, 종료·시간 초과, UI의 입력 오류·재시작 포함 |
+| `pnpm verify:preflight`, `pnpm test:harness`, `pnpm verify` | 하네스 28개와 패키지 80개 통과. protocol 40, transfer-core 12, API 6, client 22. lint, strict 타입 검사, 테스트, 빌드를 포함한 전체 17개 명령 통과 |
+| `pnpm --dir apps/client exec expo export --platform ios --platform android --output-dir ../../.artifacts/native-export` | 두 플랫폼의 Hermes 번들 생성 성공. Android APK 빌드는 실행하지 않음 |
+
+### S1 실패와 수정
+
+- 기본 Chrome끼리 또는 기본 Chrome이 Offer를 보내는 iOS 실험에서는 mDNS 후보를 관찰했고 시간 초과 또는 ICE 실패가 있었다. 원인은 확정하지 않았다. 격리된 Chrome 테스트 프로필에서 IP 후보로 바꾸면 양쪽 모두 동작했다. 기본 Chrome에서는 모바일을 Offer 측으로 바꿔 성공했다. 브라우저 설정 변경은 앱의 전제 조건이 아니다.
+- Chrome 간 실험에서 채널과 피어를 동시에 닫자 상대가 오류를 받았다. 정상 종료 시 채널의 close를 먼저 기다리고 1.5초 안에 이벤트가 없으면 피어를 정리하도록 바꿨다. IP 후보로 두 피어의 256바이트 일치와 정상 종료를 재확인했다.
+- 첫 iOS 채널은 미설정 재전송 한도를 65535로 반환해 검사에서 거절됐다. 플랫폼별 판정으로 수정한 후 재검증했다. Jest에서 어댑터 동적 로드가 실패해 네이티브 SDK만 지연 로드하도록 이동했고 UI 테스트와 실제 시뮬레이터 회귀 검사가 통과했다.
+
+**다음 한 가지 작업** · [로드맵](ROADMAP.md)의 S1 종료 기준을 충족한 작업 트리를 독립 리뷰한다. 미추적 상태인 클라이언트 spike 코드와 테스트, [실기기 절차](S1_WEBRTC.md)도 검토에 포함한다.
+
+---
+
+## M0 기록 · 2026-12-29
 
 초기 `main`은 계획 문서와 검증 하네스만 있는 `5f472ec`였고 작업 트리는 깨끗했다. M0는 로컬 `feat/m0-bootstrap`에서 진행했다. 원격 push, 병합, 배포는 하지 않았다.
 
-## 실행 가능한 범위
+## M0 당시 실행 가능한 범위
 
 | 패키지 | 구현 | 아직 확인하지 않은 범위 |
 |---|---|---|
@@ -79,13 +217,3 @@ WebRTC 전송, 이어받기, 백그라운드 처리는 구현 전이다. API 상
 - 첫 전체 검증은 NestJS ES 모듈 로딩 실패로 API 테스트 0개에서 중단됐다. API 테스트 명령에만 `--experimental-vm-modules`를 적용했다. Node의 실험적 기능 경고가 남는다.
 - 새 복사본에서 pnpm이 preflight 실행 전에 자동 설치하는 것을 확인했다. `verifyDepsBeforeRun: false`로 명시적인 frozen 설치 단계를 분리하고 누락 실패를 다시 확인했다.
 - 로컬 검증이 통과한 뒤 [CI](../.github/workflows/ci.yml)를 활성화했다. checkout v7, setup-node v7, pnpm/action-setup v6의 공식 action.yml에서 Node 24 런타임과 입력을 확인했다. 프로젝트 Node는 .node-version으로 설정한다. macOS 임시 복사본에서 CI 순서로 재검증했다. GitHub 호스팅 Ubuntu와 Windows는 실행하지 않았다.
-
-## 다음 작업 · S1 네이티브 연결 실험
-
-[S1/S2 실험 지침](../prompts/01-capabilities.md) 중 S1만 진행한다. **종료 기준은 Android 실기기와 Web 사이에서 reliable ordered DataChannel로 바이너리를 왕복하고 원본과 수신 바이트가 일치하는 것이다.**
-
-1. 단일 Expo 앱에서 개발 빌드, config plugin, `react-native-webrtc`의 호환성과 네이티브 프로젝트 재생성을 확인한다. Web과 native의 RTC 구현은 어댑터로 분리한다.
-2. 최소 실험 화면에서 연결에 필요한 SDP·ICE를 교환한다. 현재 API는 `127.0.0.1`에만 바인딩된다. 실기기가 API에 접근해야 한다면 테스트 네트워크에서 사용할 주소와 허용 범위를 정한다. 바이너리는 DataChannel로만 보낸다.
-3. 카메라·마이크 권한 요청 없이 양방향 전송을 확인한다. 기기·OS·브라우저·패키지 버전, 실행 명령, 송수신 크기와 비교 결과를 기록한다. 가능한 경우 iOS 개발 빌드도 확인하고, 막히면 오류와 시도한 대안을 기록한다.
-
-100 MiB 파일 부분 읽기·쓰기, 해시, 내보내기와 메모리 측정은 S2에 둔다. 방·승인과 실제 단일 파일 전송은 M1 범위다.

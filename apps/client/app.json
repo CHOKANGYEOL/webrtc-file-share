@@ -3,7 +3,18 @@
     "name": "WebRTC File Share",
     "slug": "webrtc-file-share",
     "scheme": "webrtcfileshare",
-    "plugins": ["expo-router"],
+    "plugins": ["expo-router", "expo-dev-client"],
+    "android": {
+      "package": "dev.webrtcfileshare.spike",
+      "permissions": ["android.permission.ACCESS_NETWORK_STATE"],
+      "blockedPermissions": ["android.permission.CAMERA", "android.permission.RECORD_AUDIO"]
+    },
+    "ios": {
+      "bundleIdentifier": "dev.webrtcfileshare.spike",
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "같은 네트워크의 테스트 기기와 연결을 확인합니다."
+      }
+    },
     "web": { "bundler": "metro" }
   }
 }

@@ -51,12 +51,23 @@ ordered reliable 채널은 정상 연결의 패킷 순서·재전송을 제공�
 ## 단계별 gate
 
 - Bootstrap: schema의 잘못된 입력 거부, 전송 byte budget 경계, health route, 기본 화면의 사용자 행동 등 작은 실제 계약을 검증한다. assert true 테스트로 대체하지 않는다.
+- S1: [실기기 절차](S1_WEBRTC.md)에 따라 Android 실기기와 Web 사이의 reliable ordered DataChannel에서 양쪽 수신 256바이트를 각각 전부 비교한다. 카메라·마이크 미요청과 양쪽 종료를 확인하고 새 SDP·ICE로 다시 연결해 종료 주체를 바꿔 반복한다. iOS 실기기는 추가 검사로 두고 시뮬레이터 기록과 구분한다. [실행 결과](STATUS.md)를 참고한다.
 - M1: web direct 전송 E2E. `iceTransportPolicy: relay` 테스트는 실제 선택된 relay candidate를 확인한 경우만 성공이라고 기록한다.
 - R1/F1: fake adapter의 결정적 테스트 + 브라우저 전송 실험.
 - R2: 저장된 파일과 checkpoint를 프로세스 재시작 후 검증. 지원 브라우저/기기 표 필수.
 - Background: emulator/mock 통과만으로 출시하지 않는다. 실기기 잠금·앱 전환·timeout·취소를 기록한다.
 
 외부 TURN 테스트에는 credential/비용이 필요할 수 있다. 기본 PR CI는 deterministic 테스트와 local direct E2E, TURN 실험은 명시적으로 준비한 별도 환경에서 실행한다. skip은 skip이라고 보고하며 green에 포함시키지 않는다.
+
+### S1 회귀 검사
+
+[세션 테스트](../apps/client/test/session.test.ts)에서 ICE 수집 완료 후 늦게 도착한 후보가 최신 SDP에 한 번만 반영되는지 검사한다. 후보가 없으면 기존 20초 안에 실패하고, 대기 중 종료하면 타이머와 리스너가 남지 않아야 한다.
+
+실기기 재검증에서는 다음 증거를 회차별로 대조한다. [실행 기록](STATUS.md)에는 신호 원문이나 기기 주소를 남기지 않는다.
+
+- **연결과 데이터** · 두 화면의 수신 일치 판정을 각각 확인하고 Chrome의 채널 옵션, 선택된 ICE 후보 쌍과 `getStats()`의 `bytesSent`·`bytesReceived`를 대조한다. 통계만으로 바이트 일치를 판정할 수 없다.
+- **권한** · APK와 설치 패키지의 권한 선언, 실행 중 요청 화면, 전후 카메라·마이크 AppOps 기록을 구분한다. 재설치 시 기존 로컬 네트워크 권한이 유지될 수 있다.
+- **정리와 재연결** · 양쪽 종료 상태와 Android 앱 프로세스의 피어별 `close()`·`dispose()`를 대조한다. 다시 시작하면 송수신 값이 초기화되고 새 피어와 ICE 자격 정보로 연결되는지 확인한다.
 
 ## 성능 기록 형식
 

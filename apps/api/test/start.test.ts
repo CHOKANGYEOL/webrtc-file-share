@@ -3,6 +3,29 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+it.each([
+  [undefined, '127.0.0.1'],
+  ['  ', '127.0.0.1'],
+  ['0.0.0.0', '0.0.0.0'],
+] as const)('binds the API to the expected address for API_HOST=%p', async (host, expected) => {
+  const env: NodeJS.ProcessEnv = { ...process.env, PORT: '3210' };
+  if (host === undefined) delete env.API_HOST;
+  else env.API_HOST = host;
+  const previous = jest.replaceProperty(process, 'env', env);
+  const listen = jest.fn();
+  try {
+    jest.isolateModules(() => {
+      jest.doMock('../src/app', () => ({ createApp: async () => ({ listen }) }));
+      jest.requireActual('../src/main');
+    });
+    await Promise.resolve();
+    expect(listen).toHaveBeenCalledWith(3210, expected);
+  } finally {
+    jest.dontMock('../src/app');
+    previous.restore();
+  }
+});
+
 it('loads the optional API .env at startup without overriding inherited variables', () => {
   const manifest = JSON.parse(readFileSync(join(__dirname, '../package.json'), 'utf8'));
   expect(manifest.scripts.dev).toMatch(/&& pnpm run start$/);

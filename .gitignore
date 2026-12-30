@@ -21,6 +21,6 @@ docs/private/
 .codex/config.toml
 .codex/auth.json
 
-# Native directories are deliberately NOT ignored by this starter.
-# During bootstrap choose Expo CNG/config-plugin regeneration OR versioned
-# native projects and record it in DECISIONS.md. Never discard hand edits.
+# Generated from the Expo app config (CNG). Keep native changes in config plugins.
+/apps/client/android/
+/apps/client/ios/

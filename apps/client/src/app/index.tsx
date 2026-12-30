@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Button, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Spike } from '../spike/Spike';
 
 const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000';
 const messages = {
@@ -11,6 +12,7 @@ const messages = {
 };
 
 export default function Home() {
+  const [experiment, setExperiment] = useState(false);
   const [status, setStatus] = useState<keyof typeof messages>('idle');
   const checking = status === 'checking';
 
@@ -31,6 +33,10 @@ export default function Home() {
     }
   }
 
+  if (experiment) {
+    return <SafeAreaView style={styles.page}><Spike onExit={() => setExperiment(false)} /></SafeAreaView>;
+  }
+
   return (
     <SafeAreaView style={styles.page}>
       <ScrollView contentContainerStyle={styles.center}>
@@ -49,6 +55,7 @@ export default function Home() {
             </Text>
           </Pressable>
           <Text style={styles.note}>개발용 화면입니다. 파일 전송은 아직 지원하지 않습니다.</Text>
+          <Button title="S1 연결 실험 열기" onPress={() => setExperiment(true)} />
         </View>
       </ScrollView>
     </SafeAreaView>

@@ -1,6 +1,6 @@
 # Decisions
 
-갱신일: 2026-12-29. accepted는 프로젝트 방침이고, validated는 실제 검사 증거가 있을 때만 표시한다.
+갱신일: 2026-12-30. accepted는 프로젝트 방침이고, validated는 실제 검사 증거가 있을 때만 표시한다.
 
 | ID | 상태 | 결정 / 이유 |
 |---|---|---|
@@ -19,8 +19,16 @@
 
 - **accepted** · [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/)과 공식 기본 템플릿 58.0.41의 React/RN 조합, [NestJS 12](https://docs.nestjs.com/first-steps)를 사용한다. 이미 설치된 Node 26.15.1과 pnpm 12.29.0으로 검증했다. 정확한 직접 의존성은 각 package.json에, 전이 의존성은 pnpm-lock.yaml에 기록한다.
 - Expo의 기본 Metro 모노레포 지원을 사용한다. 네이티브 프로젝트는 CNG와 config plugin을 우선한다. S1에서 재생성 가능성을 검증할 때까지 ios/android 디렉터리를 Git에서 숨기지 않는다. 직접 수정이 필요하면 재생성 전에 관리 방식을 다시 결정한다.
-- NestJS는 TypeScript로 CommonJS 출력을 빌드한다. Jest에서 NestJS 12의 ES 모듈을 읽을 때만 VM 모듈 옵션을 사용한다. API는 로컬 루프백에 바인딩한다. 기기 접근은 S1에서 별도 구성한다.
+- NestJS는 TypeScript로 CommonJS 출력을 빌드한다. Jest에서 NestJS 12의 ES 모듈을 읽을 때만 VM 모듈 옵션을 사용한다. API는 기본적으로 로컬 루프백에 바인딩한다. [실기기 연결 확인](../README.md)에는 실행 시 `API_HOST`로 수신 주소를 지정한다. 브라우저의 허용 Origin은 기존 `CLIENT_ORIGINS`로 별도 관리한다.
 - [M0 검증 결과](STATUS.md)는 로컬 HTTP와 웹 빌드까지다. 네이티브 개발 빌드와 WebRTC 모듈 호환성은 아직 확인하지 않았다.
+
+## ADR-012 · S1 데이터 전용 개발 빌드와 수동 신호 교환
+
+- **accepted · S1 한정**. 단일 Expo 앱에서 [react-native-webrtc](https://react-native-webrtc.github.io/handbook/guides/extra-steps/expo.html) 155.0.2와 SDK 58의 expo-dev-client 58.0.23을 사용한다. 실험 식별자는 `dev.webrtcfileshare.spike`다. 스토어용 영구 식별자는 미정이다.
+- Web은 브라우저 구현을 사용하고 native는 실험 시작 시 SDK를 불러온다. 네이티브 모듈은 자동 연결한다. 검토한 @config-plugins/react-native-webrtc 15.0.2는 Android 카메라와 녹음 권한 등을 추가하므로 사용하지 않는다. Android에서 두 권한을 차단하고 iOS에는 로컬 네트워크 안내만 추가한다.
+- 별도 복사본 두 곳에서 prebuild한 AndroidManifest.xml과 Info.plist가 각각 일치했다. ADR-011의 CNG 방침에 따라 앱의 생성 디렉터리만 Git에서 제외한다. 변경은 앱 설정과 config plugin으로 관리한다. Android 개발 빌드와 실기기 검증 결과는 [실행 기록](STATUS.md)에 둔다.
+- 서버와 외부 ICE 서비스 없이 같은 LAN에서 수집이 끝난 SDP를 한 번씩 교환한다. 연결을 연 쪽만 ordered 채널을 생성하고 부분 신뢰성 옵션은 지정하지 않는다. 제한 미지정 값은 Web의 null, Android 브리지의 -1, iOS의 65535로 구분한다. [iOS WebRTC 구현](https://webrtc.googlesource.com/src/+/refs/heads/main/sdk/objc/api/peerconnection/RTCDataChannel.mm)은 uint16_t에서 -1을 반환하며 시뮬레이터에서도 두 값 모두 65535를 관찰했다. Android 수신 브리지는 일부 필드를 기본값으로 채우므로 기기 실험에서 송신 측 설정과 양쪽 수신 결과도 함께 확인한다.
+- 각 방향의 서로 다른 고정 패턴으로 수신을 판정한다. [실험 절차](S1_WEBRTC.md)는 M1의 인증, 파일 프로토콜과 별개다. 네이티브 모듈의 내부 Base64 변환은 이 작은 메시지로만 시험했다.
 
 ## 앞선 패키지에서 고친 것
 
