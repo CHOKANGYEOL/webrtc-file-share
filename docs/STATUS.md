@@ -1,5 +1,38 @@
 # 현재 상태
 
+2026-12-31 · **S2 재리뷰 M-04·M-05·L-04 구현자 검증 PASS · 독립 최종 승인 대기.** [검증 상세](S2_FILE_IO.md#재리뷰-수정-검증) · [결정과 삭제 근거](DECISIONS.md#재리뷰-후-saf와-내부-정리-결정)
+
+- `feat/s2-large-file-io` · HEAD `22055a6`에서 기존 미커밋 변경을 유지했다. SAF에 새 문서 하나를 쓰고 실패 시 세션에 참조를 남긴다. 진행 중과 미정리 합계 최대 2건이다. 앱은 외부 삭제를 하지 않는다. 사용자가 실패 출력을 직접 정리하고 같은 폴더를 다시 선택하면 잔여물을 확인한다. 내부 복사본 정리 실패 시 저장 성공을 유지하고 중복 내보내기를 차단한다.
+- `pnpm verify:preflight`, `pnpm test:harness` 28건, `pnpm verify` 17개 명령, `git diff --check`, `git diff --cached --check` 통과. 패키지 171건은 protocol 40, transfer-core 12, API 9, client 110이다. S2 46 → 56건, 임시 복사본의 단일 결함 6종 모두 단언 실패로 검출했다.
+- Galaxy Z Flip6, Chrome, iPhone 17 시뮬레이터에서 10/100 MiB 내보내기 크기·독립 SHA-256·내부 정리를 확인했다. Galaxy에서 선택 취소·재시도, 손상 출력 보존·홈 복귀·직접 정리 후 재확인, 저장 성공 후 복사본 삭제 거부·복구를 확인했다.
+- 실제 외부 삭제 거부·권한 철회, 클라우드 provider, 재시작 복구, iOS 실기기는 미검증이다. Chrome 100 MiB에서 렌더러 RSS 증가 약 158 MiB를 다시 관찰했다. 다음 작업은 외부 수동 정리 정책과 검증 증거를 포함한 독립 최종 재리뷰다. M1은 시작하지 않았다.
+
+---
+
+2026-12-31 · **S2 독립 리뷰 수정 6건 검증 통과 · 독립 재리뷰 대기.** [결함 주입과 실측](S2_FILE_IO.md#독립-리뷰-수정과-재검증) · [기술 결정](DECISIONS.md#adr-013--s2-파일-io와-내보내기)
+
+## S2 · 독립 리뷰 후 재검증
+
+- `feat/s2-large-file-io`에서 로컬 main `22055a6` 기반 미커밋 구현을 보완했다. 첫 판정은 CONDITIONAL PASS였다. M-01은 실제 전달 파일 재검증, M-02는 정리 실패 시 홈 복귀와 제한된 재시도 보관, M-03은 플랫폼 어댑터와 화면 회귀 검사로 대응했다. L-01은 고정 원본 해시, L-02는 읽기 커서 검사, L-03은 계산 상한과 메모리 실측 구분으로 수정했다.
+- `pnpm verify:preflight`, `pnpm test:harness` 28개, `pnpm verify` 17개 명령, `git diff --check`가 통과했다. 패키지 테스트는 protocol 40 · transfer-core 12 · API 9 · client 100으로 총 **161개**다. 기존 S2 26개에 20개를 추가했다. 수정 전후 임시 복사본에서 개별 주입한 11개 결함 중 10개를 수정 후 테스트가 검출했고 청크 누적은 별도 Chrome 비교 실험으로 확인했다.
+- Chrome, Galaxy Z Flip6, iPhone 17 시뮬레이터에서 256 KiB로 10/100 MiB 생성·복사·검증을 다시 실행했다. 세 환경 모두 새 100 MiB 내보내기 파일의 실제 크기와 독립 해시가 일치했고 내부 정리를 확인했다. S1은 Chrome 간 두 세션과 Galaxy ↔ Chrome 두 세션에서 양방향 256 B 일치 및 정상 종료를 확인했다.
+- Chrome의 첫 100 MiB 렌더러 RSS 합계 증가 156.97 MiB는 원인 미확정이다. 이후 여섯 번은 38.50–39.36 MiB였다. 지속적인 청크 누적은 정상 빌드에서 재현되지 않았다. I-01 Android 단계별 성능, I-02 Native 내보내기 메모리와 Hermes heap은 후속 측정 대상이다. iOS 실기기, Safari·Firefox, 1 GiB, 외부 SAF provider와 재시작 복구는 미검증이다.
+- 다음 작업은 현재 변경분 독립 재리뷰다. M1은 시작하지 않았다.
+
+---
+
+2026-12-31 · **S2 최초 구현 검증 기록 · 독립 리뷰 전.** [실행 절차, 벤치마크, 해시](S2_FILE_IO.md) · [기술 결정](DECISIONS.md)
+
+## S2 · 대용량 파일 I/O 실험
+
+- 시작점은 S1 최종 리뷰 수정 `22055a6`을 포함한 로컬 `main`이다. S2 시작 전에 `git ls-remote --heads origin main feat/s1-native-webrtc`로 원격 `main`이 M0의 `24f08e2`에 있고 S1이 원격 `main`에 반영되지 않았음을 보고했다. 로컬 `feat/s2-large-file-io`에서 작업했다.
+- [공통 실험 실행기](../apps/client/src/file-io/experiment.ts)의 원본 생성 → 부분 복사 → 닫은 결과 파일 재검증을 Chromium과 Galaxy Z Flip6 실기기에서 10 MiB 및 100 MiB로 실행했다. iPhone 17 시뮬레이터에서도 두 크기를 확인했다. 세 환경에서 100 MiB 내보내기 파일의 실제 크기와 독립 SHA-256 기준이 일치했다.
+- 같은 256 KiB 조건에서 10/100 MiB 비교 시 앱 동시 작업 버퍼는 한 청크였다. Galaxy의 RSS는 404.78 → 433.05 MiB와 404.69 → 439.61 MiB였고 iOS 시뮬레이터는 560.69 → 563.50 MiB와 559.69 → 574.88 MiB였다. Chromium V8 heap과 backing storage의 최대 증가폭은 각각 2.01 MiB와 19.50 MiB였다. 세 환경의 비교에서 입력 크기에 비례하는 메모리 증가는 관측되지 않았다.
+- `pnpm verify:preflight`, `pnpm test:harness` 28개, `pnpm verify` 17개 명령과 141개 패키지 테스트가 통과했다. 기존 S1 자동 회귀에 더해 Chrome ↔ Chrome의 신호 교환과 양방향 256 B 왕복·정상 종료를 두 번 재확인했다. [결함 주입과 빌드 복구](S2_FILE_IO.md#수정-전-자동-검사와-실패-처리)를 기록했다.
+- 다음 작업은 S2 독립 리뷰다. Hermes JS heap, Safari·Firefox, iOS 실기기, 1 GiB, 재실행 복구와 Android 외부 SAF provider는 미검증이다. Native 시간은 개발 빌드 실측이다.
+
+---
+
 2026-12-31 · **S1 종료 기준 유지. 최종 리뷰의 M-03·L-03 테스트 보강 및 검출 확인 완료.** [실기기 절차](S1_WEBRTC.md) · [기술 결정](DECISIONS.md)
 
 ## S1 · 확인한 범위

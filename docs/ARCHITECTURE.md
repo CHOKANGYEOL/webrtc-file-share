@@ -29,12 +29,20 @@ flowchart TD
 
 ## 파일과 RTC 어댑터
 
-- browser: 브라우저 RTCPeerConnection, Blob/File 부분 읽기, 지원되는 저장 방식.
-- native: react-native-webrtc, Expo 개발 빌드, expo-file-system의 부분 읽기/쓰기 후보.
+- browser: 브라우저 RTCPeerConnection, Blob/File 부분 읽기, S2에서 OPFS 쓰기와 다운로드 실험.
+- native: react-native-webrtc, Expo 개발 빌드, S2에서 expo-file-system의 `FileHandle`로 sandbox 부분 읽기·쓰기 실험.
 - FileSource, FileSink, CheckpointStore, HashAdapter, PeerTransport 경계를 정의한다.
 - 어댑터는 seek/append/reopen/persistence/export 지원과 commit의 의미를 반환한다.
 - JS 전체 파일 적재는 금지한다. 웹 최종 Blob 다운로드가 전체 메모리 재적재를 유발하는지까지 검증한다.
 - 앱 sandbox에 받은 것과 사용자가 Files/Downloads로 꺼낼 수 있는 것은 서로 다른 완료 상태일 수 있다.
+
+S2는 [플랫폼 독립 실행기](../apps/client/src/file-io/experiment.ts)에서 원본을 청크로 생성하고 복사하면서 원본 SHA-256을 계산한다. 어댑터가 쓰기를 닫은 후 결과 파일을 다시 열어 크기와 SHA-256을 대조한다. 동시 I/O 요청은 거부하며 청크를 미리 읽어 쌓아 두는 큐는 없다. 내보내기는 검증 성공 후 별도로 실행한다. 검증된 크기·청크 크기·결과 해시를 어댑터에 넘겨 Web은 실제 다운로드에 쓰는 File을, Native는 전용 복사본을 다시 검증한다. Android는 SAF 출력도 다시 읽는다. 세부 경계, 플랫폼 제약 및 검증 증거는 [파일 I/O 실험 기록](S2_FILE_IO.md)에 둔다.
+
+### S2 정리 경계
+
+- 앱 내부 작업 폴더의 소유자는 실험 화면이다. Home은 삭제 실패 작업을 최대 2건 보관한다. 실행 중에는 홈 이동을 막고, 화면이 사라지면 중단을 요청한 뒤 진행 중인 I/O가 끝나야 폴더를 해제한다.
+- Native 작업의 전용 복사본은 한 번에 하나다. 전달 결과와 복사본 정리 상태를 따로 읽는다. 정리 대기 중에는 동일 작업의 재출력을 막고, 홈 이동이나 새 실험으로 작업을 버리면 폴더 정리에 포함한다.
+- [SAF 정리 상태](../apps/client/src/file-io/safCleanup.ts)는 JS 세션에 속한다. Android 어댑터가 문서 생성 직전에 자리를 확보한다. 생성 중인 출력과 미정리 실패 출력을 합해 최대 2건이며 내부 폴더를 삭제해도 사라지지 않는다. 성공하면 자리를 반환한다. 실패하면 해당 시도의 폴더와 문서 참조를 보존한다. 사용자가 파일 앱에서 정리하고 같은 폴더를 다시 선택하면 앱은 해당 항목의 부재만 확인한다. [ADR-013](DECISIONS.md#adr-013--s2-파일-io와-내보내기)에 삭제 제한 근거를 기록했다.
 
 ## 시그널링
 

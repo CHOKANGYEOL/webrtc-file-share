@@ -4,7 +4,9 @@ Expo 한 프로젝트로 iOS·Android·Web에서 파일을 주고받는 서비�
 
 홈에서 로컬 API 상태를 확인하거나 **S1 연결 실험 열기**로 WebRTC 바이너리 검사를 시작할 수 있습니다. 같은 Wi-Fi에서 Galaxy Z Flip6와 Chrome이 새 세션 두 번 모두 양방향 256바이트를 정확히 주고받아 S1 종료 기준을 충족했습니다. iOS는 시뮬레이터에서 확인했고 실기기는 **NOT VERIFIED**입니다. 파일 전송은 구현 전입니다.
 
-[실기기 실험 절차](docs/S1_WEBRTC.md) · [검증 기록과 다음 작업](docs/STATUS.md)
+**S2 파일 실험 열기**에서는 10 MiB 또는 100 MiB 파일을 생성하고, 부분 읽기·쓰기, SHA-256 대조, 로컬 내보내기를 실행합니다.
+
+[S1 실기기 절차](docs/S1_WEBRTC.md) · [S2 실행 절차와 실측](docs/S2_FILE_IO.md) · [검증 기록과 다음 작업](docs/STATUS.md)
 
 ## 시작하기
 

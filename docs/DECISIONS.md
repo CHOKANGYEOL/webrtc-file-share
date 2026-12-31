@@ -1,6 +1,6 @@
 # Decisions
 
-갱신일: 2026-12-30. accepted는 프로젝트 방침이고, validated는 실제 검사 증거가 있을 때만 표시한다.
+갱신일: 2026-12-31. accepted는 프로젝트 방침이고, validated는 실제 검사 증거가 있을 때만 표시한다.
 
 | ID | 상태 | 결정 / 이유 |
 |---|---|---|
@@ -31,6 +31,25 @@
 - Offer 측만 `ordered: true`로 채널을 생성하고 두 부분 신뢰성 옵션은 지정하지 않는다. 제한 미지정 값은 Web의 null, Android 브리지의 -1, iOS의 65535로 구분한다. [iOS WebRTC 구현](https://webrtc.googlesource.com/src/+/refs/heads/main/sdk/objc/api/peerconnection/RTCDataChannel.mm)은 uint16_t에서 -1을 반환하며 시뮬레이터에서도 두 값 모두 65535를 관찰했다.
 - **Android의 관찰 한계** · 설치한 155.0.2의 `PeerConnectionObserver.java`에서 `createDataChannel`은 로컬 `DataChannel.Init` 설정을 반환한다. 상대가 만든 채널을 받는 `onDataChannel`은 실제 속성을 읽지 못해 `ordered=true`, `maxPacketLifeTime=-1`, `maxRetransmits=-1`을 고정해 전달한다. [세션](../apps/client/src/spike/session.ts)은 생성 경로를 기록하고 [화면](../apps/client/src/spike/Spike.tsx)은 Android에서 생성 설정과 수신 속성 미확인을 구분한다. 알려진 부적합 값은 계속 거부한다. 채널 설정은 생성 옵션과 Chrome의 실제 속성으로 대조하고 바이트 일치는 따로 검증한다.
 - 각 방향의 서로 다른 고정 패턴으로 수신을 판정한다. [실험 절차](S1_WEBRTC.md)는 M1의 인증, 파일 프로토콜과 별개다. 네이티브 모듈의 내부 Base64 변환은 이 작은 메시지로만 시험했다.
+
+## ADR-013 · S2 파일 I/O와 내보내기
+
+- **accepted · S2 한정**. 단일 Expo 앱에서 파일 읽기, 쓰기, 해시 인터페이스로 플랫폼 경계를 둔다. 실험 실행기는 React와 플랫폼 저장 API를 가져오지 않는다. 한 번에 하나의 I/O를 기다리며 지원 청크 상한을 1 MiB로 둔다. 256 KiB는 비교 실측의 기준이다.
+- Web은 OPFS의 비동기 `createWritable`과 `File.slice`를 사용한다. 앱이 관리하는 임시 저장과 사용자 다운로드를 구분하고, 검증한 OPFS `File`을 객체 URL로 연결한다. IndexedDB 청크 저장과 `showSaveFilePicker`의 장단점은 실험 문서에 기록한다. [OPFS](https://developer.mozilla.org/en-US/docs/Web/API/File_System_API/Origin_private_file_system) · [저장 선택기](https://developer.mozilla.org/en-US/docs/Web/API/Window/showSaveFilePicker)
+- Native는 SDK 58 권장 범위의 `expo-file-system@58.0.18`을 직접 고정하고 `FileHandle`의 바이트 API를 사용한다. Android는 SAF에서 선택한 디렉터리에 새 문서를 생성하고, iOS는 `expo-sharing@58.0.25`의 공유 시트를 사용한다. SDK 58 바이트 API를 쓸 수 있어 legacy Base64와 별도 네이티브 모듈은 도입하지 않았다. [Expo FileSystem](https://docs.expo.dev/versions/v58.0.0/sdk/filesystem/) · [Expo Sharing](https://docs.expo.dev/versions/v58.0.0/sdk/sharing/)
+- `@noble/hashes@2.5.1`의 SHA-256 증분 API를 web과 Hermes에서 공유한다. WebCrypto `digest`의 전체 입력 요구와 플랫폼별 구현 이중화를 피한다. Jest는 Expo preset을 유지하고 해당 ESM 패키지만 기존 Babel 변환 허용 목록에 추가한다. [noble-hashes](https://github.com/paulmillr/noble-hashes) · [검증과 제약](S2_FILE_IO.md)
+
+### 독립 리뷰 후 보완
+
+- 내보내기 검증 단위는 검증된 크기·SHA-256과 실제 전달할 파일이다. Web은 매번 같은 `File` 객체를 검증해 URL을 만든다. Native는 추가 디스크를 사용하는 대신 원래 경로와 분리된 앱 전용 복사본을 검증해서 넘긴다. Android의 저장 성공에는 SAF 출력 재검증까지 필요하다. iOS는 공유 종료까지만 보고한다.
+- 임시 작업 삭제가 실패해도 홈으로 복귀한다. 현재 홈 세션은 해당 작업의 삭제 재시도만 보관한다. 한 건 실패 후 새 실험 한 번을 허용하고 두 건이 남으면 정리 전까지 새 생성을 제한한다. 영속 복구와 무관한 폴더 탐색은 도입하지 않는다.
+
+### 재리뷰 후 SAF와 내부 정리 결정
+
+- 설치된 `expo-file-system@58.0.18`의 Android 소스를 확인했다. `FileSystemPath.kt`의 `delete()`는 파일과 폴더가 공유한다. 쓰기 권한과 존재 여부를 검사한 다음 현재 대상이 디렉터리이면 `deleteRecursively()`를 실행한다. `unifiedfile/SAFDocumentFile.kt`의 구현은 자식을 재귀 순회한 뒤 `DocumentFile.delete()`를 호출한다. 일반 파일도 삭제 반환값이 false이면 상위 경로에서 예외를 던진다. 앞선 목록 검사와 삭제 사이에 추가·교체가 가능하다.
+- `fsops/DestinationSink.kt`에서 폴더 복사 시 생성한 문서 URI는 복사 실패 전에 JS에 전달되지 않는다. `CopyMoveStrategy.kt`의 SAF 덮어쓰기도 기존 대상을 재귀 삭제할 수 있다. 따라서 하위 폴더 생성과 폴더 단위 복사를 폐기했다. 선택한 폴더에서 `createFile`이 반환한 문서에만 `FileMode.WriteOnly`로 청크를 쓴다. 닫은 뒤 읽기 전용으로 다시 검증한다. 추가 브리지 왕복이 발생한다.
+- SAF에는 소유권과 파일 유형을 원자적으로 확인하며 삭제하는 SDK 호출이 없다. 사용자 파일 보호를 위해 외부 자동 삭제를 하지 않는다. 사용자가 실패 출력을 직접 정리한 후 원래 폴더 접근과 대상 부재를 재확인한다. 거부·취소·다른 폴더·대상 잔존 시 대기를 유지한다. JS 세션당 외부 2건 상한은 내부 작업 2건 상한과 독립적이다.
+- 내부 복사본 삭제 실패는 기존 전달 결과를 유지하고 해당 작업의 새 내보내기만 막는다. 정리 재시도는 다시 저장하거나 공유하지 않는다. [검증 결과](S2_FILE_IO.md#재리뷰-수정-검증)를 참고한다.
 
 ## 앞선 패키지에서 고친 것
 

@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { Button, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { FileExperiment, type PendingCleanup } from '../file-io/FileExperiment';
+import { pendingSaf, subscribeSaf } from '../file-io/safCleanup';
 import { Spike } from '../spike/Spike';
 
 const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:3000';
@@ -12,7 +14,9 @@ const messages = {
 };
 
 export default function Home() {
-  const [experiment, setExperiment] = useState(false);
+  const [experiment, setExperiment] = useState<'s1' | 's2'>();
+  const external = useSyncExternalStore(subscribeSaf, pendingSaf);
+  const [pending, setPending] = useState<PendingCleanup[]>([]);
   const [status, setStatus] = useState<keyof typeof messages>('idle');
   const checking = status === 'checking';
 
@@ -33,8 +37,13 @@ export default function Home() {
     }
   }
 
-  if (experiment) {
-    return <SafeAreaView style={styles.page}><Spike onExit={() => setExperiment(false)} /></SafeAreaView>;
+  if (experiment === 's1') {
+    return <SafeAreaView style={styles.page}><Spike onExit={() => setExperiment(undefined)} /></SafeAreaView>;
+  }
+  if (experiment === 's2') {
+    return <SafeAreaView style={styles.page}>
+      <FileExperiment pending={pending} setPending={setPending} onExit={() => setExperiment(undefined)} />
+    </SafeAreaView>;
   }
 
   return (
@@ -55,7 +64,14 @@ export default function Home() {
             </Text>
           </Pressable>
           <Text style={styles.note}>개발용 화면입니다. 파일 전송은 아직 지원하지 않습니다.</Text>
-          <Button title="S1 연결 실험 열기" onPress={() => setExperiment(true)} />
+          <Button title="S1 연결 실험 열기" onPress={() => setExperiment('s1')} />
+          <Button title="S2 파일 실험 열기" onPress={() => setExperiment('s2')} />
+          {external.length > 0 && <Text accessibilityRole="alert">
+            S2 SAF 정리 대기 {external.length}건 · 파일 실험에서 확인하세요.
+          </Text>}
+          {pending.length > 0 && <Text accessibilityRole="alert">
+            S2 임시 파일 정리 실패 · 파일 실험에서 정리를 재시도하세요.
+          </Text>}
         </View>
       </ScrollView>
     </SafeAreaView>
