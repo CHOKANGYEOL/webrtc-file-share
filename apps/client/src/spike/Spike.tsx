@@ -1,7 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Button, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { createPeer, unsetLimit } from './peer';
-import { createSession, initial, signalLimit } from './session';
+import { createSession, initial, signalLimit, type Snapshot } from './session';
+
+function channelDetails(state: Snapshot) {
+  if (state.channel !== 'open') return '';
+  if (Platform.OS === 'android') {
+    // PeerConnectionObserver.onDataChannel supplies constants for remote channels.
+    return state.channelOrigin === 'local'
+      ? ' · 생성 설정: reliable ordered'
+      : ' · 순서·신뢰성 미확인 (브리지 기본값)';
+  }
+  return ' · reliable ordered';
+}
 
 const instructions = {
   idle: '모바일에서 Offer를 만들고 웹에 붙여 넣어 시작하세요.',
@@ -65,11 +76,12 @@ export function Spike({ onExit }: { onExit: () => void }) {
         <View style={styles.metrics}>
           <Text>Peer {state.peer} · ICE {state.ice}</Text>
           {state.finalSignaling && <Text>종료 시 Signaling {state.finalSignaling}</Text>}
-          <Text>DataChannel {state.channel}{state.channel === 'open' ? ' · reliable ordered' : ''}</Text>
+          <Text>DataChannel {state.channel}{channelDetails(state)}</Text>
           <Text>전송 요청 {state.sent} B · 수신 일치 {state.received} B</Text>
         </View>
         <Text accessibilityLiveRegion="polite" style={styles.status}>
           {state.error || instructions[state.phase]}
+          {state.phase === 'closing' && state.error ? ' · ' + instructions.closing : ''}
         </Text>
         {idle && <Button title="Offer 만들기" onPress={() => void start()} />}
         {state.local !== '' && (

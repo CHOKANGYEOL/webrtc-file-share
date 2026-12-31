@@ -1,10 +1,59 @@
 # 현재 상태
 
-2026-12-30 · **S1 종료 기준 충족. Android 실기기 ↔ Web 통과. 독립 리뷰 대기.** [실기기 절차](S1_WEBRTC.md) · [기술 결정](DECISIONS.md)
+2026-12-31 · **S1 종료 기준 유지. 최종 리뷰의 M-03·L-03 테스트 보강 및 검출 확인 완료.** [실기기 절차](S1_WEBRTC.md) · [기술 결정](DECISIONS.md)
 
 ## S1 · 확인한 범위
 
 `feat/s1-native-webrtc`의 M0 병합 커밋 `24f08e2`에서 시작했다. 기존 API 상태 확인을 유지하고 단일 Expo 앱에 데이터 전용 실험 화면을 추가했다. [웹](../apps/client/src/spike/peer.web.ts)과 [네이티브](../apps/client/src/spike/peer.native.ts) 어댑터가 [동일한 세션 코드](../apps/client/src/spike/session.ts)를 사용한다. 제품 시그널링, 실제 파일 전송과 S2 작업은 포함하지 않는다.
+
+### 최종 리뷰 후 테스트 보강 · 2026-12-31
+
+[세션 테스트](../apps/client/test/session.test.ts)와 검증 기록만 변경했다. M-03은 메시지 직후 최초 오류와 종료 요청을 먼저 검사하고, 채널과 Peer의 종료 알림 후 같은 원인이 유지되는지 확인한다. L-03은 기존 입력에 정상 패턴의 앞 255바이트, 빈 버퍼, 정상 패턴에 1바이트를 덧붙인 257바이트를 추가했다. [회귀 판정](TEST_PLAN.md)에 오류 구분 기준을 기록했다.
+
+같은 세션 구현의 임시 복사본에 결함을 하나씩 주입했다. 무변경 대조군은 보강 전 43개, 보강 후 46개 모두 통과했다. 아래 실패는 모두 후속 종료 이벤트를 보내기 전의 단언에서 발생했다.
+
+| 주입한 결함 | 보강 전 실패 수 | 보강 후 실패 수 | 검출 근거 |
+|---|---:|---:|---|
+| 비바이너리·잘못된 길이 입력 무시 | 0 | 5 | 텍스트와 길이가 다른 네 입력에서 오류 없이 `open` 유지 |
+| 0으로 채운 256바이트 손상 데이터 무시 | 0 | 1 | 위치 0 불일치 오류 없이 `open` 유지 |
+| `data.byteLength !== size` 제거 | 0 | 4 | 정상 패턴 앞 255바이트와 빈 버퍼는 `matched`, 255바이트의 0 배열과 257바이트는 각각 위치 0·256 불일치로 오판 |
+
+`pnpm verify:preflight`, `pnpm --dir apps/client run test --runTestsByPath test/session.test.ts test/spike.test.tsx`(51개), `pnpm test:harness`(28개), `pnpm verify`(17개 명령), `git diff --check`, `git diff --cached --check` 통과. 패키지 테스트는 protocol 40, transfer-core 12, API 9, client 54로 총 **115개**다.
+
+제품 코드가 그대로여서 아래 실기능 7개 세션의 결과를 유지했다. 이번에는 기기 검증을 다시 실행하지 않았다. 다음 작업은 두 지적사항에 대한 테스트 변경분의 최종 확인이다.
+
+### 독립 리뷰 수정 · 2026-12-31
+
+`feat/s1-native-webrtc`의 `8b1ec5b`에서 깨끗한 작업 트리로 시작했다. 아래 M0·S1 증거와 `API_HOST` 변경을 보존했다. [종료 기준](ROADMAP.md)은 Android 실기기 ↔ Web 바이너리 왕복으로 유지한다.
+
+| 지적 | 재현과 수정 근거 |
+|---|---|
+| M-01 | 기존 코드에서 후보가 이미 있는 수집 완료, 완료 뒤 후보 도착, 늦은 로컬 설정 완료, 완료 알림 반복 시 안정화 전에 SDP가 발행됐다. 19,950ms의 완료도 즉시 발행했다. [세션](../apps/client/src/spike/session.ts)에서 로컬 설정·수집 상태·후보 이벤트가 같은 경로로 100ms 타이머를 다시 예약한다. 만료 시 조건과 최신 SDP를 재검사한다. 20초 기한은 독립적이다. |
+| M-02 | [세션 테스트](../apps/client/test/session.test.ts)에서 송수신을 독립 기대 배열과 비교한다. 양방향 단일 바이트 손상, 중복, 신호 교환·연결·수신 기한과 추가 후보 처리에 대한 [경계 검사](TEST_PLAN.md)를 추가했다. |
+| L-01 | 오류 직후 비동기 종료를 기다리지 않고 상태를 확정하던 현상을 재현했다. 오류와 취소 모두 채널 및 Peer 종료를 차례로 최대 1.5초씩 확인한다. 최초 오류와 마지막 관찰값을 표시한다. 지연·누락·중복 알림과 실제 표시값을 [화면 테스트](../apps/client/test/spike.test.tsx) 및 세션 테스트로 검사했다. |
+| L-02 | 기존 화면은 열린 채널에 항상 같은 문구를 표시했다. [ADR-012](DECISIONS.md)에 Android 브리지의 고정 반환값을 기록하고 [화면](../apps/client/src/spike/Spike.tsx)에서 로컬 생성 설정과 상대가 만든 채널의 미확인 속성을 구분했다. |
+
+**결함 주입** · 별도 임시 복사본에서 기존 코드와 테스트 24개, 수정 코드와 테스트 43개의 무변경 대조군이 각각 통과했다. 아래 9개 변형은 기존 24개에서 모두 통과했고 수정 후에는 각 변형마다 관련 단언이 실패했다. 테스트 로딩이나 실행 건수 오류는 검출로 세지 않았다. 원본 작업 트리에는 결함을 주입하지 않았다.
+
+- 첫 바이트를 제외한 송수신 공통 패턴을 0으로 채움, 첫 바이트만 비교, 첫 바이트 생략, 마지막 바이트 생략, 중복 수신 검사 제거.
+- 수신 기한 15,001ms, 연결 기한 29,999ms, 교환 기한 180,001ms로 각각 변경, 후보 타이머 재예약 시 이전 타이머 취소 제거.
+
+**자동 검사** · `pnpm verify:preflight`, `pnpm --dir apps/client run test --runTestsByPath test/session.test.ts test/spike.test.tsx`(48개), 클라이언트 `run typecheck`와 `run lint`, `pnpm test:harness`(28개), `pnpm verify`(17개 명령), `git diff --check`, `git diff --cached --check` 통과. 전체 패키지 테스트는 protocol 40, transfer-core 12, API 9, client 51로 **112개**다. 기존 90개를 포함한다.
+
+**실기능 재검증** · macOS 27.3.1 arm64, 헤드리스 Chrome 159.0.8154.113과 빌드한 웹 앱을 사용했다. 각 조합에서 새 연결을 두 번 만들고 종료 주체를 바꿨다. 매번 양쪽 수신 256/256 B 일치와 양쪽 DataChannel·Peer·Signaling 종료를 확인했다.
+
+| 조합 | 실행 방법 및 결과 |
+|---|---|
+| Chrome ↔ Chrome | `node .artifacts/s1-fixes/web.mjs`로 같은 Chrome의 두 프레임을 조작했다. 기본 mDNS 후보로 모두 연결했다. Answer 측, Offer 측 순서로 종료하고 홈으로 복귀했다. |
+| Galaxy Z Flip6(SM-F741N, Android 17/API 37) ↔ Chrome | 설치된 개발 APK에 `CI=1 EXPO_OFFLINE=1 pnpm --dir apps/client exec expo start --dev-client --localhost --port 18847`과 `adb -d reverse`로 수정 JS를 로드했다. `PYTHONPATH=.artifacts python3 -u .artifacts/s1-fixes/android.py`로 두 UI를 조작했다. Galaxy Offer에서 생성 설정 표시를 확인했다. Chrome, Galaxy 순으로 종료하고 홈으로 복귀했다. |
+| iPhone 17 시뮬레이터(iOS 27.3) ↔ Chrome | 기존 Pods와 아래와 같은 arm64 Debug `xcodebuild` 설정으로 빌드했다. `xcrun simctl install` 후 `python3 -u .artifacts/s1-fixes/ios-test.py`에서 `simctl launch --terminate-running-process`와 `--initialUrl`을 사용했다. 같은 세션·어댑터를 복사한 임시 진입점과 루프백 HTTP로 신호와 검사 상태를 교환했다. 바이트는 DataChannel로 전송했다. Chrome, iOS 순으로 종료했다. |
+
+- 두 모바일 조합에서 각 회차에 새 ICE 자격 정보, 모바일 Offer 후보 2개, Chrome Answer 후보 1개(mDNS)를 확인했다. 모바일 ICE는 `completed`, Chrome ICE는 `connected`였다. Chrome의 선택 경로는 UDP host ↔ host, `ordered=true`, 두 부분 신뢰성 제한은 `null`, 송수신 통계는 각각 256 B였다. 종료 시 양쪽 ICE도 `closed`였다.
+- Galaxy의 `adb -d shell logcat`에서 수집 완료 후 후보가 1회차 8·14ms, 2회차 4·7ms 뒤에 왔다. 두 피어 모두 close, 네트워크 감시 중지와 dispose를 확인했다. 설치 패키지에서 카메라·마이크 권한 선언이 없었고 두 세션 전후 AppOps는 모두 `ignore`였다. 미디어 요청 화면을 관찰하지 않았고 Chrome 미디어 호출은 0회였다. 로컬 네트워크 권한은 이미 허용돼 있었다.
+
+**L-02 반대 방향 추가 검증** · `PYTHONPATH=.artifacts python3 -u .artifacts/s1-fixes/reverse.py`로 Chrome Offer(mDNS 후보 1개) → Galaxy Answer(후보 2개)를 한 번 더 실행했다. 양쪽 Peer·ICE는 `connected`였다. Galaxy에서 `DataChannel open · 순서·신뢰성 미확인 (브리지 기본값)`을 직접 확인했다. 생성 측 Chrome은 ordered가 true이고 두 제한은 null이었다. 양방향 256/256 B가 일치했다. Chrome에서 종료한 뒤 양쪽 네 상태가 모두 `closed`였고 Galaxy 로그에서 close와 dispose를 확인했다.
+
+**한계** · 100ms는 경험값이다. 발행 후 도착한 후보는 누락될 수 있다. iPhone 15 Pro(iOS 27.3.1)는 설치된 개발 앱 실행을 시도했으나 잠금으로 거부돼 **NOT VERIFIED**다. 수동 클립보드, 다른 망·TURN, OS 자원 해제 전반 및 백그라운드는 미검증이다. 위 `.artifacts` 도구는 로컬 임시 도구이며 CI에 포함되지 않는다. [수동 재현 절차](S1_WEBRTC.md)를 참고한다.
 
 ### 실기기용 API 주소 설정 · 2026-12-30
 
@@ -134,7 +183,7 @@
 - Chrome 간 실험에서 채널과 피어를 동시에 닫자 상대가 오류를 받았다. 정상 종료 시 채널의 close를 먼저 기다리고 1.5초 안에 이벤트가 없으면 피어를 정리하도록 바꿨다. IP 후보로 두 피어의 256바이트 일치와 정상 종료를 재확인했다.
 - 첫 iOS 채널은 미설정 재전송 한도를 65535로 반환해 검사에서 거절됐다. 플랫폼별 판정으로 수정한 후 재검증했다. Jest에서 어댑터 동적 로드가 실패해 네이티브 SDK만 지연 로드하도록 이동했고 UI 테스트와 실제 시뮬레이터 회귀 검사가 통과했다.
 
-**다음 한 가지 작업** · [로드맵](ROADMAP.md)의 S1 종료 기준을 충족한 작업 트리를 독립 리뷰한다. 미추적 상태인 클라이언트 spike 코드와 테스트, [실기기 절차](S1_WEBRTC.md)도 검토에 포함한다.
+**당시 인계** · S1 구현과 테스트, [실기기 절차](S1_WEBRTC.md)는 이후 `8b1ec5b`에 포함됐다.
 
 ---
 

@@ -10,6 +10,7 @@ export interface Snapshot {
   finalSignaling?: string;
   ice: string;
   channel: string;
+  channelOrigin?: 'local' | 'remote';
   local: string;
   sent: number;
   received: number;
@@ -71,17 +72,19 @@ export function createSession(pc: Peer, report: (state: Snapshot) => void, unset
     pc.removeEventListener('datachannel', incoming);
     pc.removeEventListener('connectionstatechange', connection);
     pc.removeEventListener('iceconnectionstatechange', connection);
-    pc.removeEventListener('icegatheringstatechange', gathered);
-    pc.removeEventListener('icecandidate', candidate);
+    pc.removeEventListener('icegatheringstatechange', schedulePublication);
+    pc.removeEventListener('icecandidate', schedulePublication);
+    function observed() {
+      return { peer: pc.connectionState, ice: pc.iceConnectionState, channel: channel?.readyState ?? '—' };
+    }
     // Browser close() updates signalingState synchronously. The native bridge
     // can deliver the closed state later, independently of ICE state changes.
     function finish() {
       clearTimeout(timer);
       pc.removeEventListener('signalingstatechange', checkPeer);
       if (!error && pc.signalingState !== 'closed') error = 'Peer 종료 확인 시간 초과';
-      report({ ...state, local: '', phase: error ? 'error' : 'closed', error,
-        peer: pc.connectionState, finalSignaling: pc.signalingState,
-        ice: pc.iceConnectionState, channel: channel?.readyState ?? '—' });
+      report({ ...state, ...observed(), local: '', phase: error ? 'error' : 'closed', error,
+        finalSignaling: pc.signalingState });
     }
     function checkPeer() {
       if (pc.signalingState === 'closed') finish();
@@ -90,27 +93,27 @@ export function createSession(pc: Peer, report: (state: Snapshot) => void, unset
       clearTimeout(timer);
       channel?.removeEventListener('close', closePeer);
       pc.close();
-      if (error || pc.signalingState === 'closed') return finish();
+      if (pc.signalingState === 'closed') return finish();
       pc.addEventListener('signalingstatechange', checkPeer);
       timer = setTimeout(finish, 1500);
+      report({ ...state, ...observed(), local: '', phase: 'closing', error });
     }
-    if (!error) report({ ...state, local: '', phase: 'closing', channel: channel?.readyState ?? '—' });
+    report({ ...state, ...observed(), local: '', phase: 'closing', error });
     if (channel) {
       channel.removeEventListener('open', opened);
       channel.removeEventListener('message', message);
       channel.removeEventListener('close', closed);
       channel.removeEventListener('error', failed);
       // Give SCTP time to close the stream before tearing down the transport.
-      if (!error && (channel.readyState === 'open' || channel.readyState === 'closing')) {
+      if (channel.readyState !== 'closed') {
         channel.addEventListener('close', closePeer);
         timer = setTimeout(() => {
-          error = '데이터 채널 종료 확인 시간 초과';
+          error ||= '데이터 채널 종료 확인 시간 초과';
           closePeer();
         }, 1500);
-        if (channel.readyState === 'open') channel.close();
+        if (channel.readyState !== 'closing') channel.close();
         return;
       }
-      if (channel.readyState !== 'closed') channel.close();
     }
     closePeer();
   }
@@ -157,7 +160,7 @@ export function createSession(pc: Peer, report: (state: Snapshot) => void, unset
     update({ phase: 'matched', received: bytes.length });
   }
 
-  function attach(next: Channel) {
+  function attach(next: Channel, origin: 'local' | 'remote') {
     const limited = next.maxRetransmits !== unsetLimit || next.maxPacketLifeTime !== unsetLimit;
     if (channel || next.label !== label || !next.ordered || limited) {
       next.close();
@@ -169,28 +172,30 @@ export function createSession(pc: Peer, report: (state: Snapshot) => void, unset
     next.addEventListener('message', message);
     next.addEventListener('close', closed);
     next.addEventListener('error', failed);
-    update({ channel: next.readyState });
+    update({ channel: next.readyState, channelOrigin: origin });
     opened();
   }
 
   function incoming(event: { channel: Channel }) {
-    attach(event.channel);
+    attach(event.channel, 'remote');
   }
 
-  // Android can report complete before the first Wi-Fi candidate. Allow a
-  // burst of late candidates to update localDescription before publishing once.
-  function candidate() {
-    if (stopped || state.phase !== 'gathering' || pc.iceGatheringState !== 'complete') return;
+  function readyToPublish() {
+    return !stopped && state.phase === 'gathering' && localSet && pc.iceGatheringState === 'complete';
+  }
+
+  // Android can report complete before the last Wi-Fi candidate. Every path
+  // uses the same quiet period, independent of the original 20 s deadline.
+  function schedulePublication() {
     clearTimeout(candidateTimer);
-    candidateTimer = setTimeout(gathered, 100);
+    if (readyToPublish()) candidateTimer = setTimeout(publish, 100);
   }
 
-  function gathered() {
-    if (stopped || !localSet || pc.iceGatheringState !== 'complete' || state.phase !== 'gathering') return;
+  function publish() {
+    if (!readyToPublish()) return;
     const sdp = pc.localDescription?.sdp;
-    if (sdp && !/^a=candidate:/m.test(sdp)) return; // Keep the original 20 s deadline.
+    if (!sdp || !/^a=candidate:/m.test(sdp)) return;
     if (!validSdp(sdp)) return stop('데이터 전용 SDP 또는 ICE 후보가 없습니다.');
-    clearTimeout(candidateTimer);
     const local = JSON.stringify({ type: role, sdp });
     if (local.length > signalLimit) return stop('SDP 길이 제한 초과');
     deadline(180_000, '신호 교환 시간 초과 · 양쪽에서 다시 시작하세요.');
@@ -208,7 +213,7 @@ export function createSession(pc: Peer, report: (state: Snapshot) => void, unset
         if (!remote) return stop('ICE 후보가 포함된 Offer JSON을 확인하세요.');
         await pc.setRemoteDescription(remote);
       } else {
-        attach(pc.createDataChannel(label, { ordered: true }));
+        attach(pc.createDataChannel(label, { ordered: true }), 'local');
       }
       if (stopped) return;
       const { sdp } = role === 'offer' ? await pc.createOffer() : await pc.createAnswer();
@@ -216,7 +221,7 @@ export function createSession(pc: Peer, report: (state: Snapshot) => void, unset
       if (!sdp) return stop('로컬 SDP 생성 실패');
       await pc.setLocalDescription({ type: role, sdp });
       localSet = true;
-      gathered();
+      schedulePublication();
     } catch {
       stop('SDP 협상 실패 · 새 Offer로 다시 시작하세요.');
     }
@@ -238,7 +243,7 @@ export function createSession(pc: Peer, report: (state: Snapshot) => void, unset
   pc.addEventListener('datachannel', incoming);
   pc.addEventListener('connectionstatechange', connection);
   pc.addEventListener('iceconnectionstatechange', connection);
-  pc.addEventListener('icegatheringstatechange', gathered);
-  pc.addEventListener('icecandidate', candidate);
+  pc.addEventListener('icegatheringstatechange', schedulePublication);
+  pc.addEventListener('icecandidate', schedulePublication);
   return { start, acceptAnswer, close: () => stop() };
 }

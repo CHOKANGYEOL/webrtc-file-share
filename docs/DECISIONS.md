@@ -27,7 +27,9 @@
 - **accepted · S1 한정**. 단일 Expo 앱에서 [react-native-webrtc](https://react-native-webrtc.github.io/handbook/guides/extra-steps/expo.html) 155.0.2와 SDK 58의 expo-dev-client 58.0.23을 사용한다. 실험 식별자는 `dev.webrtcfileshare.spike`다. 스토어용 영구 식별자는 미정이다.
 - Web은 브라우저 구현을 사용하고 native는 실험 시작 시 SDK를 불러온다. 네이티브 모듈은 자동 연결한다. 검토한 @config-plugins/react-native-webrtc 15.0.2는 Android 카메라와 녹음 권한 등을 추가하므로 사용하지 않는다. Android에서 두 권한을 차단하고 iOS에는 로컬 네트워크 안내만 추가한다.
 - 별도 복사본 두 곳에서 prebuild한 AndroidManifest.xml과 Info.plist가 각각 일치했다. ADR-011의 CNG 방침에 따라 앱의 생성 디렉터리만 Git에서 제외한다. 변경은 앱 설정과 config plugin으로 관리한다. Android 개발 빌드와 실기기 검증 결과는 [실행 기록](STATUS.md)에 둔다.
-- 서버와 외부 ICE 서비스 없이 같은 LAN에서 수집이 끝난 SDP를 한 번씩 교환한다. 연결을 연 쪽만 ordered 채널을 생성하고 부분 신뢰성 옵션은 지정하지 않는다. 제한 미지정 값은 Web의 null, Android 브리지의 -1, iOS의 65535로 구분한다. [iOS WebRTC 구현](https://webrtc.googlesource.com/src/+/refs/heads/main/sdk/objc/api/peerconnection/RTCDataChannel.mm)은 uint16_t에서 -1을 반환하며 시뮬레이터에서도 두 값 모두 65535를 관찰했다. Android 수신 브리지는 일부 필드를 기본값으로 채우므로 기기 실험에서 송신 측 설정과 양쪽 수신 결과도 함께 확인한다.
+- 서버와 외부 ICE 서비스 없이 같은 LAN에서 각자 SDP를 한 번만 발행한다. 로컬 설명 설정과 수집 완료 후 모든 발행 경로에서 100ms 동안 추가 이벤트를 기다린다. Android에서 완료 뒤 후보가 도착한 [관찰 기록](STATUS.md)을 반영했다. 20초 기한은 연장하지 않는다. 발행 이후의 후보는 반영할 수 없으며 100ms는 모든 후보를 보장하는 규격값이 아니다.
+- Offer 측만 `ordered: true`로 채널을 생성하고 두 부분 신뢰성 옵션은 지정하지 않는다. 제한 미지정 값은 Web의 null, Android 브리지의 -1, iOS의 65535로 구분한다. [iOS WebRTC 구현](https://webrtc.googlesource.com/src/+/refs/heads/main/sdk/objc/api/peerconnection/RTCDataChannel.mm)은 uint16_t에서 -1을 반환하며 시뮬레이터에서도 두 값 모두 65535를 관찰했다.
+- **Android의 관찰 한계** · 설치한 155.0.2의 `PeerConnectionObserver.java`에서 `createDataChannel`은 로컬 `DataChannel.Init` 설정을 반환한다. 상대가 만든 채널을 받는 `onDataChannel`은 실제 속성을 읽지 못해 `ordered=true`, `maxPacketLifeTime=-1`, `maxRetransmits=-1`을 고정해 전달한다. [세션](../apps/client/src/spike/session.ts)은 생성 경로를 기록하고 [화면](../apps/client/src/spike/Spike.tsx)은 Android에서 생성 설정과 수신 속성 미확인을 구분한다. 알려진 부적합 값은 계속 거부한다. 채널 설정은 생성 옵션과 Chrome의 실제 속성으로 대조하고 바이트 일치는 따로 검증한다.
 - 각 방향의 서로 다른 고정 패턴으로 수신을 판정한다. [실험 절차](S1_WEBRTC.md)는 M1의 인증, 파일 프로토콜과 별개다. 네이티브 모듈의 내부 Base64 변환은 이 작은 메시지로만 시험했다.
 
 ## 앞선 패키지에서 고친 것

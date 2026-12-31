@@ -3,6 +3,9 @@ import { createSession, initial, type Snapshot } from '../src/spike/session';
 
 const sdp = 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n';
 const complete = sdp + 'a=candidate:1 1 udp 10 192.0.2.1 5000 typ host\r\n';
+const both = complete + 'a=candidate:2 1 udp 20 192.0.2.2 5001 typ host\r\n';
+const ascending = Uint8Array.from(Array.from({ length: 256 }).keys());
+const descending = ascending.slice().reverse();
 const offer = JSON.stringify({ type: 'offer', sdp: complete });
 const answer = JSON.stringify({ type: 'answer', sdp: complete });
 
@@ -44,20 +47,28 @@ function rig(unsetLimit: number | null = -1) {
       pc.signalingState = 'closed';
     }),
   } satisfies Peer;
-  let latest: Snapshot = initial;
-  const session = createSession(pc, state => { latest = state; }, unsetLimit);
+  const reports: Snapshot[] = [];
+  const session = createSession(pc, state => reports.push(state), unsetLimit);
+  channel.close.mockImplementation(() => {
+    if (channel.readyState === 'connecting') {
+      channel.readyState = 'closed';
+      channel.emit('close');
+    }
+  });
   function gather() {
     pc.localDescription.sdp = complete;
     pc.iceGatheringState = 'complete';
     pc.emit('icegatheringstatechange');
+    jest.advanceTimersByTime(100);
   }
   function open() {
     channel.readyState = 'open';
     channel.emit('open');
   }
-  return { pc, channel, session, gather, open, state: () => latest };
+  return { pc, channel, session, gather, open, reports, state: () => reports.at(-1) ?? initial };
 }
 
+beforeEach(() => { jest.useFakeTimers(); });
 afterEach(() => jest.useRealTimers());
 
 it('exchanges complete SDP once and compares both ordered binary patterns', async () => {
@@ -82,10 +93,12 @@ it('exchanges complete SDP once and compares both ordered binary patterns', asyn
   for (const [sender, receiver] of [[a, b], [b, a]] as const) {
     expect(sender.channel.send).toHaveBeenCalledTimes(1);
     expect(sender.channel.binaryType).toBe('arraybuffer');
+    expect(sender.state().channelOrigin).toBe(sender === a ? 'local' : 'remote');
     const data = sender.channel.send.mock.calls[0]![0];
     expect(data).toBeInstanceOf(ArrayBuffer);
-    expect(new Uint8Array(data)[0]).toBe(sender === a ? 0 : 255);
-    receiver.channel.emit('message', { data });
+    const expected = sender === a ? ascending : descending;
+    expect(new Uint8Array(data)).toEqual(expected);
+    receiver.channel.emit('message', { data: expected.slice().buffer });
     expect(receiver.state()).toMatchObject({ phase: 'matched', received: 256, sent: 256, local: '' });
   }
   a.session.close();
@@ -114,19 +127,6 @@ it.each(['broken', answer, JSON.stringify({ type: 'offer', sdp }),
   expect(r.pc.close).toHaveBeenCalled();
 });
 
-it.each(['text', new ArrayBuffer(255), new ArrayBuffer(256)])(
-  'closes on nonbinary, truncated or corrupt data %#', async data => {
-    const r = rig();
-    await r.session.start();
-    r.gather();
-    await r.session.acceptAnswer(answer);
-    r.open();
-    r.channel.emit('message', { data });
-    expect(r.state()).toMatchObject({ phase: 'error', received: 0 });
-    expect(r.pc.close).toHaveBeenCalled();
-  },
-);
-
 it.each([{ ordered: false }, { maxPacketLifeTime: 1 }, { maxRetransmits: 0 }])(
   'rejects a nonconforming channel %j', async options => {
     const r = rig();
@@ -149,7 +149,6 @@ it('does not resume pending negotiation after disposal', async () => {
 });
 
 it('cleans up a stalled ICE gather and a missing close event', async () => {
-  jest.useFakeTimers();
   const a = rig();
   await a.session.start();
   jest.advanceTimersByTime(20_000);
@@ -167,7 +166,6 @@ it('cleans up a stalled ICE gather and a missing close event', async () => {
 });
 
 it('waits for native signaling closure and keeps the last reported ICE state', async () => {
-  jest.useFakeTimers();
   const r = rig();
   r.pc.close.mockImplementation(() => {});
   await r.session.start();
@@ -186,7 +184,6 @@ it('waits for native signaling closure and keeps the last reported ICE state', a
 });
 
 it('does not claim peer closure when the bridge never confirms it', async () => {
-  jest.useFakeTimers();
   const r = rig();
   r.pc.close.mockImplementation(() => {});
   await r.session.start(offer);
@@ -239,7 +236,6 @@ it('discards local SDP and closes on ICE failure', async () => {
 });
 
 it('publishes one complete offer when Android delivers candidates after gathering completes', async () => {
-  jest.useFakeTimers();
   const r = rig();
   await r.session.start();
   r.pc.iceGatheringState = 'complete';
@@ -248,10 +244,11 @@ it('publishes one complete offer when Android delivers candidates after gatherin
   r.pc.localDescription.sdp = complete;
   r.pc.emit('icecandidate');
   jest.advanceTimersByTime(50);
-  const both = complete + 'a=candidate:2 1 udp 20 192.0.2.2 5001 typ host\r\n';
   r.pc.localDescription.sdp = both;
   r.pc.emit('icecandidate');
-  jest.advanceTimersByTime(100);
+  jest.advanceTimersByTime(99);
+  expect(r.state()).toMatchObject({ phase: 'gathering', local: '' });
+  jest.advanceTimersByTime(1);
   expect(r.state().phase).toBe('offer');
   expect(JSON.parse(r.state().local)).toEqual({ type: 'offer', sdp: both });
   r.pc.localDescription.sdp = complete;
@@ -265,7 +262,6 @@ it('publishes one complete offer when Android delivers candidates after gatherin
 });
 
 it('never publishes candidate-free SDP or extends the initial ICE deadline', async () => {
-  jest.useFakeTimers();
   const r = rig();
   await r.session.start();
   r.pc.iceGatheringState = 'complete';
@@ -280,7 +276,6 @@ it('never publishes candidate-free SDP or extends the initial ICE deadline', asy
 });
 
 it('cancels pending candidate processing on exit', async () => {
-  jest.useFakeTimers();
   const r = rig();
   await r.session.start(offer);
   r.pc.iceGatheringState = 'complete';
@@ -291,4 +286,214 @@ it('cancels pending candidate processing on exit', async () => {
   expect(jest.getTimerCount()).toBe(0);
   expect(r.pc.active()).toBe(false);
   expect(r.state()).toMatchObject({ phase: 'closed', local: '' });
+});
+
+it.each(['candidate first', 'complete first', 'local description last', 'repeated complete'])(
+  'waits for the last ICE update before publishing once (%s)', async order => {
+    const r = rig();
+    const pending = Promise.withResolvers<void>();
+    r.pc.setLocalDescription.mockReturnValueOnce(pending.promise);
+    const start = r.session.start();
+    await Promise.resolve();
+    expect(r.pc.setLocalDescription).toHaveBeenCalled();
+    if (order !== 'local description last') {
+      pending.resolve();
+      await start;
+    }
+    r.pc.localDescription.sdp = order === 'repeated complete' ? sdp : complete;
+    if (order === 'candidate first') r.pc.emit('icecandidate');
+    r.pc.iceGatheringState = 'complete';
+    r.pc.emit('icegatheringstatechange');
+    r.pc.localDescription.sdp = complete;
+    if (order !== 'candidate first') r.pc.emit('icecandidate');
+    if (order === 'local description last') {
+      jest.advanceTimersByTime(140);
+      expect(r.state().local).toBe('');
+      pending.resolve();
+      await start;
+    }
+    if (order === 'repeated complete') {
+      jest.advanceTimersByTime(40);
+      r.pc.emit('icegatheringstatechange');
+    }
+    jest.advanceTimersByTime(99);
+    expect(r.state()).toMatchObject({ phase: 'gathering', local: '' });
+    r.pc.localDescription.sdp = both;
+    r.pc.emit('icecandidate');
+    jest.advanceTimersByTime(99);
+    expect(r.state().local).toBe('');
+    jest.advanceTimersByTime(1);
+    expect(JSON.parse(r.state().local)).toEqual({ type: 'offer', sdp: both });
+    r.pc.emit('icegatheringstatechange');
+    r.pc.emit('icecandidate');
+    jest.advanceTimersByTime(100);
+    expect(r.reports.filter(snapshot => snapshot.local)).toHaveLength(1);
+    r.session.close();
+    expect(jest.getTimerCount()).toBe(0);
+  },
+);
+
+it('keeps the 20 s absolute deadline even with a candidate in the settling window', async () => {
+  const r = rig();
+  await r.session.start(offer);
+  jest.advanceTimersByTime(19_950);
+  r.pc.localDescription.sdp = complete;
+  r.pc.iceGatheringState = 'complete';
+  r.pc.emit('icegatheringstatechange');
+  jest.advanceTimersByTime(49);
+  expect(r.state().phase).toBe('gathering');
+  jest.advanceTimersByTime(1);
+  expect(r.state()).toMatchObject({ phase: 'error', error: 'ICE 후보 수집 시간 초과', local: '' });
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+async function connectedOffer() {
+  const r = rig();
+  await r.session.start();
+  r.gather();
+  await r.session.acceptAnswer(answer);
+  r.open();
+  return r;
+}
+
+function expectMessageRejection(r: ReturnType<typeof rig>, data: unknown, error: string) {
+  r.pc.close.mockImplementation(() => {});
+  r.channel.emit('message', { data });
+
+  // A remote close alone would also produce an error before any bytes matched.
+  expect(r.state()).toMatchObject({ phase: 'closing', received: 0, error });
+  expect(r.channel.close).toHaveBeenCalledTimes(1);
+  expect(r.pc.close).not.toHaveBeenCalled();
+
+  jest.advanceTimersByTime(1);
+  r.channel.readyState = 'closed';
+  r.channel.emit('close');
+  expect(r.pc.close).toHaveBeenCalledTimes(1);
+  expect(r.state()).toMatchObject({ phase: 'closing', channel: 'closed', error });
+
+  jest.advanceTimersByTime(1);
+  r.pc.signalingState = 'closed';
+  r.pc.emit('signalingstatechange');
+  expect(r.state()).toMatchObject({ phase: 'error', finalSignaling: 'closed', received: 0, error });
+  expect(jest.getTimerCount()).toBe(0);
+}
+
+const invalidMessage = '예상하지 않은 메시지 형식, 길이 또는 중복 수신';
+it.each([
+  ['nonbinary text', 'text', invalidMessage],
+  ['255 zero bytes', new ArrayBuffer(255), invalidMessage],
+  ['255-byte valid prefix', descending.slice(0, 255).buffer, invalidMessage],
+  ['empty buffer', new ArrayBuffer(0), invalidMessage],
+  ['257 bytes with a valid prefix', new Uint8Array([...descending, 42]).buffer, invalidMessage],
+  ['256 corrupt bytes', new ArrayBuffer(256), '바이트 불일치 · 위치 0'],
+] as const)('rejects %s before the close events', async (_, data, error) => {
+  expectMessageRejection(await connectedOffer(), data, error);
+});
+
+it.each([
+  ['offer', 0], ['offer', 128], ['offer', 255],
+  ['answer', 0], ['answer', 128], ['answer', 255],
+] as const)('rejects a single corrupted byte on %s at offset %i', async (role, index) => {
+  const r = role === 'offer' ? await connectedOffer() : rig();
+  if (role === 'answer') {
+    await r.session.start(offer);
+    r.gather();
+    r.pc.emit('datachannel', { channel: r.channel });
+    r.open();
+  }
+  const bytes = (role === 'offer' ? descending : ascending).slice();
+  bytes[index] = bytes[index]! ^ 1;
+  expectMessageRejection(r, bytes.buffer, '바이트 불일치 · 위치 ' + index);
+});
+
+it('rejects a second valid message without counting it twice', async () => {
+  const r = await connectedOffer();
+  r.channel.emit('message', { data: descending.slice().buffer });
+  expect(r.state()).toMatchObject({ phase: 'matched', received: 256 });
+  jest.advanceTimersByTime(15_000);
+  expect(r.state().phase).toBe('matched');
+  r.channel.emit('message', { data: descending.slice().buffer });
+  r.channel.readyState = 'closed';
+  r.channel.emit('close');
+  expect(r.state()).toMatchObject({ phase: 'error', received: 256, error: expect.stringContaining('중복 수신') });
+});
+
+it.each([
+  ['offer', 180_000, '신호 교환 시간 초과'],
+  ['answer', 180_000, '신호 교환 시간 초과'],
+  ['connecting', 30_000, '연결 시간 초과'],
+  ['open', 15_000, '상대 바이트 수신 시간 초과'],
+] as const)('expires %s exactly at %i ms', async (phase, ms, reason) => {
+  const r = rig();
+  await r.session.start(phase === 'answer' ? offer : undefined);
+  r.gather();
+  if (phase === 'connecting' || phase === 'open') {
+    jest.advanceTimersByTime(179_999);
+    await r.session.acceptAnswer(answer);
+  }
+  if (phase === 'open') {
+    jest.advanceTimersByTime(29_999);
+    r.open();
+  }
+  jest.advanceTimersByTime(ms - 1);
+  expect(r.state()).toMatchObject({ phase, error: '' });
+  jest.advanceTimersByTime(1);
+  expect(r.state().error).toContain(reason);
+  if (phase === 'open') {
+    r.channel.readyState = 'closed';
+    r.channel.emit('close');
+  }
+  expect(r.state()).toMatchObject({ phase: 'error', local: '', error: expect.stringContaining(reason) });
+  expect(r.pc.close).toHaveBeenCalledTimes(1);
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+it.each(['error', 'cancel'])('waits for asynchronous channel and signaling close on %s only once', async cause => {
+  const r = await connectedOffer();
+  r.pc.close.mockImplementation(() => {});
+  const error = cause === 'error' ? '데이터 채널 오류' : '';
+  if (error) r.channel.emit('error');
+  r.session.close();
+  r.session.close();
+  r.channel.emit('error');
+  expect(r.state()).toMatchObject({ phase: 'closing', local: '', error });
+  expect(r.channel.close).toHaveBeenCalledTimes(1);
+  jest.advanceTimersByTime(1499);
+  r.channel.readyState = 'closed';
+  r.channel.emit('close');
+  r.channel.emit('close');
+  expect(r.pc.close).toHaveBeenCalledTimes(1);
+  jest.advanceTimersByTime(1499);
+  expect(r.state().phase).toBe('closing');
+  r.pc.connectionState = 'closed';
+  r.pc.iceConnectionState = 'disconnected';
+  r.pc.signalingState = 'closed';
+  r.pc.emit('signalingstatechange');
+  r.pc.emit('signalingstatechange');
+  r.session.close();
+  expect(r.state()).toMatchObject({ phase: error ? 'error' : 'closed', error,
+    peer: 'closed', ice: 'disconnected', finalSignaling: 'closed', channel: 'closed' });
+  expect(r.reports.filter(s => s.finalSignaling)).toHaveLength(1);
+  expect(r.pc.active() || r.channel.active()).toBe(false);
+  expect(jest.getTimerCount()).toBe(0);
+});
+
+it('preserves the original failure across both close timeouts and ignores late events', async () => {
+  const r = await connectedOffer();
+  r.pc.close.mockImplementation(() => {});
+  r.pc.iceConnectionState = 'failed';
+  r.pc.emit('iceconnectionstatechange');
+  const error = r.state().error;
+  expect(error).toContain('연결 실패');
+  jest.advanceTimersByTime(2999);
+  expect(r.state()).toMatchObject({ phase: 'closing', error });
+  jest.advanceTimersByTime(1);
+  const final = r.state();
+  expect(final).toMatchObject({ phase: 'error', error, ice: 'failed', channel: 'open', finalSignaling: 'stable' });
+  r.pc.signalingState = 'closed';
+  r.pc.emit('signalingstatechange');
+  r.channel.emit('close');
+  expect(r.state()).toBe(final);
+  expect(r.pc.active() || r.channel.active()).toBe(false);
+  expect(jest.getTimerCount()).toBe(0);
 });
